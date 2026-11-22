@@ -40,6 +40,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         const val AXIS_PITCH = 1
         const val AIM_SPEED = 200   // remote: 100 slow / 400 fast
         const val RETRY_MS = 3000L
+        /** No connection after this long: start over with a fresh connection (seen stuck at "connecting"). */
+        const val CONNECT_TIMEOUT_MS = 15_000L
+        const val STOP_SETTLE_MS = 1500L
         const val ENDLESS_RETRIES = 1_000_000  // RootEncoder counts down; reset after each success
     }
 
@@ -97,6 +100,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private var pendingConfig: RemoteConfig? = null
     /** A dashboard config this phone could not apply (e.g. resolution not supported): not retried. */
     private var failedConfig: RemoteConfig? = null
+    private var connected = false
+    private var stoppedAt = 0L   // elapsedRealtime of the last stopStream()
+    private lateinit var ownIp: TextView
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var quality = VideoQuality.byId(null)
     private var hevc = false
     private var role = CamMode.GIMBAL
@@ -141,6 +148,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         codec = findViewById(R.id.codec)
         reporterBox = findViewById(R.id.reporterBox)
         followDashboard = findViewById(R.id.followDashboard)
+        ownIp = findViewById(R.id.ownIp)
+        setupInsets()
+        watchOwnIp()
         followDashboard.isChecked = prefs.getBoolean("followDashboard", true)
         followDashboard.setOnCheckedChangeListener { _, on ->
             prefs.edit().putBoolean("followDashboard", on).apply()
@@ -498,7 +508,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         currentTarget = target
         attempts = 0
         configureClient(s)
-        s.startStream(target)
+        connected = false
+        // RootEncoder's SRT disconnect runs on after stopStream() and cancels a connection
+        // started meanwhile (then it hangs at "connecting"): start only once the stop is through.
+        val wait = (stoppedAt + STOP_SETTLE_MS - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)
+        retryHandler.postDelayed({ if (wantStream && !s.isStreaming) s.startStream(target) }, wait)
+        armWatchdog()
         resolution.isEnabled = false
         setStreamUi(true, "Stream: connecting to ${target.substringBefore('?')}…")
         // Keeps camera, microphone and network alive in the background and with the screen off.
@@ -515,7 +530,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private fun stopStreaming(text: String) {
         wantStream = false
         retryHandler.removeCallbacksAndMessages(null)
-        stream?.let { if (it.isStreaming) it.stopStream() }
+        stream?.let { if (it.isStreaming) { it.stopStream(); stoppedAt = android.os.SystemClock.elapsedRealtime() } }
         StreamService.stop(this)
         setStreamUi(false, text)
     }
@@ -525,6 +540,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         val s = stream ?: return
         if (!wantStream) return
         attempts++
+        connected = false
+        armWatchdog()
         val status = "Stream: reconnecting (attempt $attempts) — $reason"
         if (s.getStreamClient().reTry(RETRY_MS, reason, null)) {
             setStreamUi(true, status)
@@ -536,6 +553,26 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             }, RETRY_MS)
         }
         StreamService.show(this, "Reconnecting to ${shortTarget()} (attempt $attempts)")
+    }
+
+    /** RootEncoder sometimes never opens the SRT socket and stays at "connecting" without any
+     *  callback; then stop and start over. */
+    private val watchdog = Runnable {
+        val s = stream
+        if (!wantStream || connected || s == null) return@Runnable
+        attempts++
+        android.util.Log.w("ChameleonStream", "no connection after ${CONNECT_TIMEOUT_MS / 1000} s: fresh start")
+        setStreamUi(true, "Stream: no answer — new attempt ($attempts)")
+        if (s.isStreaming) s.stopStream()
+        retryHandler.postDelayed({
+            if (wantStream && !s.isStreaming) { configureClient(s); s.startStream(currentTarget) }
+            armWatchdog()
+        }, STOP_SETTLE_MS)
+    }
+
+    private fun armWatchdog() {
+        retryHandler.removeCallbacks(watchdog)
+        retryHandler.postDelayed(watchdog, CONNECT_TIMEOUT_MS)
     }
 
     private fun shortTarget(): String = StreamTarget.parseSrt(currentTarget)?.let { "${it.camera} @ ${it.host}" }
@@ -689,8 +726,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
                 val range = try { cam?.getZoomRange() } catch (e: Exception) { null }
                 // While gliding report where the zoom is going, not where it happens to be.
                 val z = cam?.let { (zoom.goal ?: it.getZoom()).let { g -> if (range != null) g.coerceIn(range.lower, range.upper) else g } }
-                CameraLink.Snapshot(z, range?.lower, range?.upper, role.key, remoteZoomAllowed())
+                CameraLink.Snapshot(z, range?.lower, range?.upper, role.key, remoteZoomAllowed(), changedSettings())
             },
+            onSettingsDelivered = { sent -> prefs.edit().putString("syncedSettings", sent).apply() },
             onZoom = { z -> applyRemoteZoom(z) },
             onTally = { t -> showTally(t) },
             onConfig = { c -> if (followDashboard.isChecked) { pendingConfig = c; applyPendingConfig() } }).also { it.start() }
@@ -723,9 +761,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
                 if (s.isStreaming) s.setVideoBitrateOnFly(bps) else reconfigureVideo(quality, hevc)
                 toast("Dashboard: %.1f Mbit/s".format(bps / 1_000_000.0))
             }
+            markSynced()
             return
         }
-        if (c == failedConfig) { pendingConfig = null; return }
+        if (c == failedConfig) { pendingConfig = null; markSynced(); return }
         if (tally == "live" || tally == "secondary") {
             streamStatus.text = "Stream: live · dashboard settings follow when this camera is off air"
             return
@@ -743,11 +782,31 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         if (!reconfigureVideo(q, hevc)) failedConfig = c
         if (latencyChange) srtLatency.setText(c.latencyMs.toString())
         saveSrtFields()
+        markSynced()
         val gimbalHint = if (role == CamMode.GIMBAL && gimbalState != GimbalBle.State.READY) " — connect the gimbal" else ""
         toast("Dashboard settings: ${role.key} · ${quality.height}p · %.1f Mbit/s · ${c.latencyMs} ms$gimbalHint"
             .format(videoBitrate() / 1_000_000.0))
         if (wasStreaming) toggleStream()
     }
+
+    /** Mode, resolution, bitrate (H.264 scale, like the dashboard) and latency as set in the app. */
+    private fun currentSettings(): String = org.json.JSONObject()
+        .put("mode", role.key).put("width", quality.width).put("height", quality.height)
+        .put("kbps", remoteKbps ?: (quality.h264 / 1000))
+        .put("latency_ms", srtLatency.text.toString().toIntOrNull() ?: StreamTarget.DEFAULT_LATENCY_MS)
+        .toString()
+
+    /**
+     * Settings changed in the app since they last matched the dashboard, for the server to take
+     * over (last change wins). Never on the very first contact: then the dashboard decides.
+     */
+    private fun changedSettings(): String? {
+        if (!followDashboard.isChecked) return null
+        val synced = prefs.getString("syncedSettings", null) ?: return null
+        return currentSettings().takeIf { it != synced }
+    }
+
+    private fun markSynced() = prefs.edit().putString("syncedSettings", currentSettings()).apply()
 
     /** Gimbal mode with auto zoom: the gimbal decides, the operator cannot zoom. */
     private fun remoteZoomAllowed() = role != CamMode.GIMBAL || !autoZoomSwitch.isChecked
@@ -771,6 +830,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     override fun onConnectionStarted(url: String) {}
     override fun onConnectionSuccess() = runOnUiThread {
+        connected = true
+        retryHandler.removeCallbacks(watchdog)
         attempts = 0
         stream?.getStreamClient()?.setReTries(ENDLESS_RETRIES)
         setStreamUi(true, "Stream: live")
@@ -985,6 +1046,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         retryHandler.removeCallbacksAndMessages(null)
         StreamService.stop(this)
         link?.stop()
+        netCallback?.let { (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(it) }
         zoom.release()
         if (tracking) gimbal.send(Protocol.tracking(false))
         gimbal.disconnect()
@@ -994,6 +1056,49 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             it.release()
         }
         super.onDestroy()
+    }
+
+    /** Edge to edge (target SDK 35): keep the panel clear of the navigation buttons and cutout. */
+    private fun setupInsets() {
+        val panel = findViewById<View>(R.id.panel)
+        val info = findViewById<View>(R.id.trackInfo)
+        val base = (12 * resources.displayMetrics.density).toInt()
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(panel) { v, insets ->
+            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(0, b.top, b.right, b.bottom)
+            // The panel grows by the navigation bar, so its content keeps its 300 dp.
+            v.layoutParams = v.layoutParams.also { it.width = (300 * resources.displayMetrics.density).toInt() + b.right }
+            (info.layoutParams as android.widget.FrameLayout.LayoutParams).let {
+                it.leftMargin = base + b.left; it.bottomMargin = base + b.bottom; info.layoutParams = it
+            }
+            insets
+        }
+    }
+
+    /** This phone's own address(es), so it can be found in the router or on the dashboard. */
+    private fun watchOwnIp() {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        fun show() {
+            val net = cm.activeNetwork
+            val lp = net?.let { cm.getLinkProperties(it) }
+            val caps = net?.let { cm.getNetworkCapabilities(it) }
+            val kind = when {
+                caps == null -> ""
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> " (Wi-Fi)"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> " (cable)"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> " (mobile data)"
+                else -> ""
+            }
+            val ips = lp?.linkAddresses?.map { it.address }?.filterIsInstance<java.net.Inet4Address>()?.map { it.hostAddress }
+            ownIp.text = if (ips.isNullOrEmpty()) "This phone: no network" else "This phone: ${ips.joinToString()}$kind"
+        }
+        show()
+        netCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: android.net.Network, lp: android.net.LinkProperties) { runOnUiThread { show() } }
+            override fun onLost(network: android.net.Network) { runOnUiThread { show() } }
+            override fun onAvailable(network: android.net.Network) { runOnUiThread { show() } }
+        }.also { cm.registerDefaultNetworkCallback(it) }
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

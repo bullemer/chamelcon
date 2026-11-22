@@ -37,8 +37,12 @@ class CameraLink(
     private val onTally: (String) -> Unit = {},
     /** Runs on the main thread when the dashboard's settings for this camera are new or changed. */
     private val onConfig: (RemoteConfig) -> Unit = {},
+    /** Runs on the main thread once the server has taken settings changed in the app. */
+    private val onSettingsDelivered: (String) -> Unit = {},
 ) {
-    data class Snapshot(val zoom: Float?, val zoomMin: Float?, val zoomMax: Float?, val mode: String, val remoteZoom: Boolean)
+    /** settings: JSON of mode/resolution/bitrate/latency changed in the app, or null (nothing new). */
+    data class Snapshot(val zoom: Float?, val zoomMin: Float?, val zoomMax: Float?, val mode: String, val remoteZoom: Boolean,
+                        val settings: String? = null)
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
@@ -66,8 +70,10 @@ class CameraLink(
     private fun loop() {
         while (running) {
             try {
-                val answer = post(report())
+                val body = report()
+                val answer = post(body)
                 lastError = null
+                body.optJSONObject("settings")?.let { sent -> main.post { onSettingsDelivered(sent.toString()) } }
                 val seq = answer.optInt("zoom_seq", 0)
                 val zoom = if (answer.isNull("zoom")) null else answer.optDouble("zoom").toFloat()
                 if (knownSeq != null && seq != knownSeq && zoom != null) main.post { onZoom(zoom) }
@@ -144,6 +150,7 @@ class CameraLink(
             s.zoomMax?.let { o.put("zoom_max", it.toDouble()) }
             o.put("mode", s.mode)
             o.put("remote_zoom", s.remoteZoom)
+            s.settings?.let { o.put("settings", JSONObject(it)) }
         }
         o.put("app", "chameleon-stream " + appVersion())
         // Long poll only once we know the current request number (first call answers at once).
