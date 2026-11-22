@@ -74,8 +74,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private lateinit var camMode: RadioGroup
     private lateinit var resolution: Spinner
     private lateinit var gimbalBox: LinearLayout
+    private lateinit var codec: RadioGroup
+    private lateinit var reporterBox: LinearLayout
+    private lateinit var btnSwitchCam: Button
+    private lateinit var stabilize: SwitchCompat
     private var quality = VideoQuality.byId(null)
-    private val fixedMode get() = camMode.checkedRadioButtonId == R.id.modeFixed
+    private var hevc = false
+    private var role = CamMode.GIMBAL
+    private val fixedMode get() = role == CamMode.FIXED
     private lateinit var aimLabel: TextView
     private val tilt = TiltHold()
     private var pitchNow: Float? = null
@@ -111,7 +117,11 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         camMode = findViewById(R.id.camMode)
         resolution = findViewById(R.id.resolution)
         gimbalBox = findViewById(R.id.gimbalBox)
-        quality = VideoQuality.byId(prefs.getString("quality", null))
+        codec = findViewById(R.id.codec)
+        reporterBox = findViewById(R.id.reporterBox)
+        btnSwitchCam = findViewById(R.id.btnSwitchCam)
+        stabilize = findViewById(R.id.stabilize)
+        role = CamMode.byKey(prefs.getString("camMode", null))
 
         gimbal = GimbalBle(this, this)
         zoom = AutoZoom({ stream?.videoSource as? Camera2Source }) { z ->
@@ -195,67 +205,148 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     // ---------------------------------------------------------------- camera mode + resolution
 
+    private fun modeOf(id: Int) = when (id) {
+        R.id.modeFixed -> CamMode.FIXED
+        R.id.modeReporter -> CamMode.REPORTER
+        else -> CamMode.GIMBAL
+    }
+
+    private fun radioOf(m: CamMode) = when (m) {
+        CamMode.FIXED -> R.id.modeFixed
+        CamMode.REPORTER -> R.id.modeReporter
+        CamMode.GIMBAL -> R.id.modeGimbal
+    }
+
     private fun setupModeAndQuality() {
-        camMode.check(if (prefs.getString("camMode", "gimbal") == "fixed") R.id.modeFixed else R.id.modeGimbal)
-        camMode.setOnCheckedChangeListener { _, _ ->
-            prefs.edit().putString("camMode", if (fixedMode) "fixed" else "gimbal").apply()
-            if (fixedMode && gimbalState != GimbalBle.State.IDLE && gimbalState != GimbalBle.State.DISCONNECTED) {
-                if (tracking) gimbal.send(Protocol.tracking(false))
-                gimbal.disconnect()
-                onState(GimbalBle.State.DISCONNECTED, "off (fixed camera mode)")
-            }
-            applyCameraMode()
-        }
-        resolution.adapter = ArrayAdapter(this, R.layout.spinner_item, VideoQuality.all.map { it.label }).also {
-            it.setDropDownViewResource(R.layout.spinner_dropdown_item)
-        }
-        resolution.setSelection(VideoQuality.all.indexOf(quality))
+        camMode.check(radioOf(role))
+        quality = VideoQuality.byId(prefs.getString("quality_${role.key}", prefs.getString("quality", null)), role.defaultQuality)
+        hevc = prefs.getBoolean("hevc", false)
+        codec.check(if (hevc) R.id.codecH265 else R.id.codecH264)
+        camMode.setOnCheckedChangeListener { _, id -> changeMode(modeOf(id)) }
+        codec.setOnCheckedChangeListener { _, id -> changeCodec(id == R.id.codecH265) }
+        refreshResolutionLabels()
         resolution.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = changeQuality(VideoQuality.all[pos])
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val q = VideoQuality.all[pos]
+                if (q != quality) reconfigureVideo(q, hevc)
+            }
             override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        btnSwitchCam.setOnClickListener {
+            (stream?.videoSource as? Camera2Source)?.let { cam ->
+                cam.switchCamera()
+                zoom.reset()
+                preview.postDelayed({ applyStabilization() }, 600)
+            }
+        }
+        stabilize.isChecked = prefs.getBoolean("stabilize", true)
+        stabilize.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean("stabilize", on).apply()
+            applyStabilization()
         }
         applyCameraMode(moveZoom = false)
     }
 
-    /**
-     * Gimbal mode: gimbal panel visible, auto zoom per switch, home zoom 1x.
-     * Fixed mode: no gimbal, no auto zoom, camera at the saved framing (default: widest, i.e.
-     * the ultra-wide lens on phones that expose it as zoom < 1x). Pinch to frame.
-     */
-    private fun applyCameraMode(moveZoom: Boolean = true) {
-        gimbalBox.visibility = if (fixedMode) View.GONE else View.VISIBLE
-        zoom.home = if (fixedMode) prefs.getFloat("fixedZoom", 0f) else 1f
-        zoom.enabled = !fixedMode && autoZoomSwitch.isChecked
-        if (moveZoom || fixedMode) zoom.reset()
+    private fun refreshResolutionLabels() {
+        resolution.adapter = ArrayAdapter(this, R.layout.spinner_item, VideoQuality.all.map { it.label(hevc) }).also {
+            it.setDropDownViewResource(R.layout.spinner_dropdown_item)
+        }
+        resolution.setSelection(VideoQuality.all.indexOf(quality))
     }
 
-    private fun changeQuality(q: VideoQuality) {
-        if (q == quality) return
-        val s = stream
-        if (s != null && s.isStreaming) {
-            toast("Stop the stream to change the resolution")
-            resolution.setSelection(VideoQuality.all.indexOf(quality))
+    private fun changeMode(m: CamMode) {
+        if (m == role) return
+        if (stream?.isStreaming == true) {
+            toast("Stop the stream to change the camera mode")
+            camMode.check(radioOf(role))
             return
         }
-        val old = quality
+        saveSrtFields()  // keeps the camera slot of the old mode
+        role = m
+        prefs.edit().putString("camMode", m.key).apply()
+        if (m != CamMode.GIMBAL && gimbalState != GimbalBle.State.IDLE && gimbalState != GimbalBle.State.DISCONNECTED) {
+            if (tracking) gimbal.send(Protocol.tracking(false))
+            gimbal.disconnect()
+            onState(GimbalBle.State.DISCONNECTED, "off (${m.key} mode)")
+        }
+        // Each mode has its own camera slot (e.g. reporter = cam5) and resolution.
+        val slot = prefs.getString("srtCamera_${m.key}", m.defaultSlot)
+        srtCamera.setSelection(StreamTarget.cameras.indexOf(slot).coerceAtLeast(0))
+        val q = VideoQuality.byId(prefs.getString("quality_${m.key}", null), m.defaultQuality)
+        // Reporter may have switched to the selfie camera: other modes always use the back camera.
+        val cam = stream?.videoSource as? Camera2Source
+        if (m != CamMode.REPORTER && cam != null && cam.getCameraFacing() == CameraHelper.Facing.FRONT) cam.switchCamera()
+        if (q != quality) reconfigureVideo(q, hevc) else applyCameraMode()
+    }
+
+    /**
+     * Gimbal: gimbal panel, auto zoom per switch, home zoom 1x, no stabilisation (the gimbal does it).
+     * Fixed: no gimbal, no auto zoom, saved framing (default widest = ultra-wide 0.6x), no stabilisation.
+     * Reporter: handheld, home zoom 1x, pinch freely, front/back switch, stabilisation (default on).
+     */
+    private fun applyCameraMode(moveZoom: Boolean = true) {
+        gimbalBox.visibility = if (role == CamMode.GIMBAL) View.VISIBLE else View.GONE
+        reporterBox.visibility = if (role == CamMode.REPORTER) View.VISIBLE else View.GONE
+        zoom.home = if (role == CamMode.FIXED) prefs.getFloat("fixedZoom", 0f) else 1f
+        zoom.enabled = role == CamMode.GIMBAL && autoZoomSwitch.isChecked
+        if (moveZoom || role == CamMode.FIXED) zoom.reset()
+        applyStabilization()
+    }
+
+    private fun applyStabilization() {
+        val cam = stream?.videoSource as? Camera2Source ?: return
+        if (!cam.isRunning()) return
+        try {
+            if (role == CamMode.REPORTER && stabilize.isChecked) {
+                if (!cam.enableOpticalVideoStabilization()) cam.enableVideoStabilization()
+            } else {
+                cam.disableOpticalVideoStabilization()
+                cam.disableVideoStabilization()
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("ChameleonStream", "stabilisation", e)
+        }
+    }
+
+    private fun changeCodec(h265: Boolean) {
+        if (h265 == hevc) return
+        if (!reconfigureVideo(quality, h265)) codec.check(if (hevc) R.id.codecH265 else R.id.codecH264)
+    }
+
+    /** New resolution and/or codec; only while not streaming. Returns false if refused/failed. */
+    private fun reconfigureVideo(q: VideoQuality, h265: Boolean): Boolean {
+        val s = stream
+        if (s != null && s.isStreaming) {
+            toast("Stop the stream to change resolution or codec")
+            resolution.setSelection(VideoQuality.all.indexOf(quality))
+            return false
+        }
+        val oldQ = quality
+        val oldHevc = hevc
         quality = q
+        hevc = h265
+        var ok = true
         if (s != null) {
             val wasPreview = s.isOnPreview
             if (wasPreview) s.stopPreview()
             if (!prepareVideo(s)) {
-                toast("${q.height}p is not supported by this camera")
-                quality = old
-                resolution.setSelection(VideoQuality.all.indexOf(old))
+                ok = false
+                toast("${q.height}p ${if (h265) "H.265" else "H.264"} is not supported by this phone")
+                quality = oldQ
+                hevc = oldHevc
                 prepareVideo(s)
             }
             if (wasPreview && preview.holder.surface.isValid) startPreview()
-            zoom.reset()
         }
-        prefs.edit().putString("quality", quality.id).apply()
+        prefs.edit().putString("quality_${role.key}", quality.id).putBoolean("hevc", hevc).apply()
+        if (hevc != oldHevc || !ok) refreshResolutionLabels() else resolution.setSelection(VideoQuality.all.indexOf(quality))
+        applyCameraMode()
+        return ok
     }
 
     private fun prepareVideo(s: GenericStream): Boolean = try {
-        s.prepareVideo(width = quality.width, height = quality.height, bitrate = quality.bitrate,
+        s.setVideoCodec(if (hevc) com.pedro.common.VideoCodec.H265 else com.pedro.common.VideoCodec.H264)
+        s.prepareVideo(width = quality.width, height = quality.height, bitrate = quality.bitrate(hevc),
             fps = VideoQuality.FPS, iFrameInterval = 1, rotation = CameraHelper.getCameraOrientation(this))
     } catch (e: IllegalArgumentException) {
         android.util.Log.w("ChameleonStream", "prepareVideo ${quality.id} failed", e)
@@ -307,7 +398,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         val s = stream ?: return
         if (!s.isOnPreview) {
             s.startPreview(preview)
-            if (fixedMode) preview.postDelayed({ zoom.reset() }, 500)
+            preview.postDelayed({ if (fixedMode) zoom.reset(); applyStabilization() }, 600)
         }
     }
 
@@ -372,7 +463,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             it.setDropDownViewResource(R.layout.spinner_dropdown_item)
         }
         srtHost.setText(prefs.getString("srtHost", ""))
-        srtCamera.setSelection(StreamTarget.cameras.indexOf(prefs.getString("srtCamera", "cam1")).coerceAtLeast(0))
+        srtCamera.setSelection(StreamTarget.cameras.indexOf(
+            prefs.getString("srtCamera_${role.key}", prefs.getString("srtCamera", role.defaultSlot))).coerceAtLeast(0))
         srtLatency.setText(prefs.getInt("srtLatency", StreamTarget.DEFAULT_LATENCY_MS).toString())
         srtPassphrase.setText(prefs.getString("srtPassphrase", ""))
         srtPassword.setText(prefs.getString("srtPassword", ""))
@@ -423,6 +515,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     /** URL for RootEncoder, or null (with a toast) when the input is invalid. */
     private fun streamTarget(): String? {
+        if (hevc && !useSrt && !url.text.toString().trim().startsWith("srt://", ignoreCase = true)) {
+            toast("H.265 only works over SRT — choose H.264 for RTMP/RTSP")
+            return null
+        }
         if (useSrt) {
             val t = srtSettings()
             t.validate()?.let { toast(it); return null }
@@ -441,7 +537,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             .putString("protocol", if (useSrt) "srt" else "url")
             .putString("url", url.text.toString().trim())
             .putString("srtHost", srtHost.text.toString().trim())
-            .putString("srtCamera", StreamTarget.cameras[srtCamera.selectedItemPosition.coerceAtLeast(0)])
+            .putString("srtCamera_${role.key}", StreamTarget.cameras[srtCamera.selectedItemPosition.coerceAtLeast(0)])
             .putInt("srtLatency", srtLatency.text.toString().toIntOrNull() ?: StreamTarget.DEFAULT_LATENCY_MS)
             .putString("srtPassphrase", srtPassphrase.text.toString().trim())
             .putString("srtPassword", srtPassword.text.toString().trim())
@@ -470,7 +566,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     override fun onAuthError() = runOnUiThread { stream?.stopStream(); setStreamUi(false, "Stream: authentication error") }
     override fun onAuthSuccess() {}
     override fun onNewBitrate(bitrate: Long) = runOnUiThread {
-        if (stream?.isStreaming == true) streamStatus.text = "Stream: live · ${quality.height}p · %.1f Mbit/s".format(bitrate / 1_000_000.0)
+        if (stream?.isStreaming == true) streamStatus.text =
+            "Stream: live · ${quality.height}p ${if (hevc) "H.265" else "H.264"} · %.1f Mbit/s".format(bitrate / 1_000_000.0)
     }
 
     // ---------------------------------------------------------------- gimbal

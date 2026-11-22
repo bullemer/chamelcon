@@ -64,7 +64,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:buttonTint="#FFFFFF"
-                    android:text="Gimbal tracking"
+                    android:text="Gimbal"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp" />
                 <RadioButton
@@ -74,6 +74,15 @@
                     android:layout_weight="1"
                     android:buttonTint="#FFFFFF"
                     android:text="Fixed wide"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+                <RadioButton
+                    android:id="@+id/modeReporter"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="#FFFFFF"
+                    android:text="Reporter"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp" />
             </RadioGroup>
@@ -91,6 +100,57 @@
                 android:layout_height="wrap_content"
                 android:backgroundTint="#FFFFFF"
                 android:popupBackground="#222222" />
+
+            <RadioGroup
+                android:id="@+id/codec"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <RadioButton
+                    android:id="@+id/codecH264"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="#FFFFFF"
+                    android:text="H.264"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+                <RadioButton
+                    android:id="@+id/codecH265"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="#FFFFFF"
+                    android:text="H.265 (less data, SRT)"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </RadioGroup>
+
+            <LinearLayout
+                android:id="@+id/reporterBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/btnSwitchCam"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Front / back" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/stabilize"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:checked="true"
+                    android:text="Stabilise"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
 
             <View
                 android:layout_width="match_parent"
