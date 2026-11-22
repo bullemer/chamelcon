@@ -180,7 +180,39 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     override fun surfaceCreated(holder: SurfaceHolder) {}
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = startPreview()
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        stream?.let { if (it.isOnPreview && !it.isStreaming) it.stopPreview() }
+        // Always detach the view; while streaming RootEncoder keeps camera + encoder running.
+        // (Leaving isOnPreview set meant startPreview was skipped after returning to the app.)
+        stream?.let { if (it.isOnPreview) it.stopPreview() }
+    }
+
+    private var wasStopped = false
+
+    override fun onStop() {
+        super.onStop()
+        wasStopped = true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (wasStopped) {
+            wasStopped = false
+            recoverCamera()
+        }
+    }
+
+    /**
+     * Android (and MIUI in particular) closes the camera of an app in the background. A fresh
+     * Camera2Source reopens it, also in the middle of a stream; the encoder keeps running.
+     */
+    private fun recoverCamera() {
+        val s = stream ?: return
+        if (!hasAll()) return
+        try {
+            s.changeVideoSource(Camera2Source(this))
+            zoom.reset()
+        } catch (e: IllegalArgumentException) {
+            android.util.Log.w("ChameleonStream", "camera recovery failed", e)
+        }
     }
 
     private fun toggleStream() {
