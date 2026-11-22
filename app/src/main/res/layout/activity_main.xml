@@ -61,18 +61,23 @@
         android:textColor="#FFFFFF"
         android:textSize="12sp" />
 
-    <ScrollView
+    <LinearLayout
         android:id="@+id/panel"
         android:layout_width="300dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
-        android:background="#CC111111">
+        android:background="#CC111111"
+        android:orientation="vertical">
 
         <LinearLayout
+            android:id="@+id/topBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="#E6111111"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:paddingHorizontal="12dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="6dp">
 
             <TextView
                 android:id="@+id/ownIp"
@@ -82,6 +87,90 @@
                 android:textColor="#80CBC4"
                 android:textIsSelectable="true"
                 android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+            <Button
+                    style="@style/TopButton"
+                android:id="@+id/btnStream"
+                android:layout_width="0dp"
+                    android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:text="Start stream" />
+                <Button
+                    style="@style/TopButton"
+                    android:id="@+id/btnGimbal"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:text="Connect gimbal" />
+                <Button
+                    style="@style/TopButton"
+                    android:id="@+id/btnTrack"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:enabled="false"
+                    android:text="Start tracking" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/streamStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Stream: off"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/zoomRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/zoomLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Zoom"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/zoomWide"
+                    style="@style/ZoomButton"
+                    android:contentDescription="Widest zoom"
+                    android:text="W" />
+
+                <Button
+                    android:id="@+id/zoomOut"
+                    style="@style/ZoomButton"
+                    android:contentDescription="Zoom out"
+                    android:text="−" />
+
+                <Button
+                    android:id="@+id/zoomIn"
+                    style="@style/ZoomButton"
+                    android:contentDescription="Zoom in"
+                    android:text="+" />
+            </LinearLayout>
+        </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
+
 
             <TextView
                 android:layout_width="wrap_content"
@@ -371,19 +460,7 @@
                 android:textSize="14sp" />
             </LinearLayout>
 
-            <Button
-                android:id="@+id/btnStream"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Start stream" />
 
-            <TextView
-                android:id="@+id/streamStatus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Stream: off"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
 
             <View
                 android:layout_width="match_parent"
@@ -420,18 +497,7 @@
                     android:textColor="#FFFFFF"
                     android:textSize="13sp" />
 
-                <Button
-                    android:id="@+id/btnGimbal"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Connect gimbal" />
 
-                <Button
-                    android:id="@+id/btnTrack"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:enabled="false"
-                    android:text="Start tracking" />
 
                 <TextView
                     android:id="@+id/aimLabel"
@@ -498,4 +564,5 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
+    </LinearLayout>
 </FrameLayout>

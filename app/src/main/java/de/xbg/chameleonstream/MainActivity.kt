@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         /** No connection after this long: start over with a fresh connection (seen stuck at "connecting"). */
         const val CONNECT_TIMEOUT_MS = 15_000L
         const val STOP_SETTLE_MS = 1500L
+        const val ZOOM_STEP = 1.15f       // one tap on + / −
         const val ENDLESS_RETRIES = 1_000_000  // RootEncoder counts down; reset after each success
     }
 
@@ -94,6 +95,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private lateinit var btnSwitchCam: Button
     private lateinit var stabilize: SwitchCompat
     private lateinit var followDashboard: SwitchCompat
+    private lateinit var zoomRow: View
+    private lateinit var zoomLabel: TextView
     /** Bitrate from the dashboard (kbit/s, H.264 scale); null = the resolution's default. */
     private var remoteKbps: Int? = null
     /** Dashboard settings waiting until this camera is off air (a restart would show as a hiccup). */
@@ -149,6 +152,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         reporterBox = findViewById(R.id.reporterBox)
         followDashboard = findViewById(R.id.followDashboard)
         ownIp = findViewById(R.id.ownIp)
+        zoomRow = findViewById(R.id.zoomRow)
+        zoomLabel = findViewById(R.id.zoomLabel)
+        setupZoomButtons()
         setupInsets()
         watchOwnIp()
         followDashboard.isChecked = prefs.getBoolean("followDashboard", true)
@@ -330,11 +336,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
      */
     private fun applyCameraMode(moveZoom: Boolean = true) {
         gimbalBox.visibility = if (role == CamMode.GIMBAL) View.VISIBLE else View.GONE
+        btnGimbal.visibility = gimbalBox.visibility
+        btnTrack.visibility = gimbalBox.visibility
         reporterBox.visibility = if (role == CamMode.REPORTER) View.VISIBLE else View.GONE
         zoom.home = if (role == CamMode.FIXED) prefs.getFloat("fixedZoom", 0f) else 1f
         zoom.enabled = role == CamMode.GIMBAL && autoZoomSwitch.isChecked
         if (moveZoom || role == CamMode.FIXED) zoom.reset()
         applyStabilization()
+        showZoomRow()
     }
 
     private fun applyStabilization() {
@@ -978,6 +987,43 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun refreshInfo() {
         trackInfo.text = listOf(aiText, zoomText).filter { it.isNotEmpty() }.joinToString(" · ")
+        if (::zoomLabel.isInitialized && ::zoom.isInitialized) {
+            val z = currentZoom()
+            val range = zoomRange()
+            zoomLabel.text = if (z == null) "Zoom" else "Zoom %.2fx".format(z) +
+                (if (range != null && z <= range.lower + 0.01f) " (widest)" else "")
+        }
+    }
+
+    /** W / − / + in the top bar: manual zoom whenever the gimbal does not zoom (fixed, reporter,
+     *  gimbal with auto zoom off). In fixed mode the zoom is the camera's saved framing. */
+    private fun setupZoomButtons() {
+        findViewById<Button>(R.id.zoomWide).setOnClickListener { zoomRange()?.let { setManualZoom(it.lower) } }
+        findViewById<Button>(R.id.zoomOut).setOnClickListener { stepZoom(1 / ZOOM_STEP) }
+        findViewById<Button>(R.id.zoomIn).setOnClickListener { stepZoom(ZOOM_STEP) }
+    }
+
+    private fun zoomRange() = try { (stream?.videoSource as? Camera2Source)?.takeIf { it.isRunning() }?.getZoomRange() } catch (e: Exception) { null }
+
+    private fun currentZoom(): Float? = (stream?.videoSource as? Camera2Source)?.takeIf { it.isRunning() }?.let { zoom.goal ?: it.getZoom() }
+
+    private fun stepZoom(factor: Float) {
+        val range = zoomRange() ?: return
+        val cur = currentZoom() ?: return
+        setManualZoom((cur * factor).coerceIn(range.lower, range.upper))
+    }
+
+    private fun setManualZoom(z: Float) {
+        if (!remoteZoomAllowed()) return
+        zoom.home = z
+        if (role == CamMode.FIXED) prefs.edit().putFloat("fixedZoom", z).apply()
+        zoom.reset()   // glides there (0.02 per 20 ms)
+        zoomText = "zoom %.2fx".format(z)
+        refreshInfo()
+    }
+
+    private fun showZoomRow() {
+        zoomRow.visibility = if (remoteZoomAllowed()) View.VISIBLE else View.GONE
     }
 
     /** Pinch on the preview to zoom by hand while auto zoom is off. */
