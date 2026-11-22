@@ -9,6 +9,34 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- Tally from broadcast-control: coloured frame + badge (red = on air) -->
+    <View
+        android:id="@+id/tallyFrame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- Badge centred over the picture area (left of the 300dp settings panel) -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="300dp">
+
+        <TextView
+            android:id="@+id/tallyBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="14dp"
+            android:maxLines="1"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="6dp"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
+
     <TextView
         android:id="@+id/liveBadge"
         android:layout_width="wrap_content"
@@ -17,7 +45,7 @@
         android:background="#C62828"
         android:paddingHorizontal="10dp"
         android:paddingVertical="4dp"
-        android:text="● LIVE"
+        android:text="● SENDING"
         android:textColor="#FFFFFF"
         android:textStyle="bold"
         android:visibility="gone" />

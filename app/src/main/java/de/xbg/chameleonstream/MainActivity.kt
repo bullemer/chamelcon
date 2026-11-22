@@ -39,6 +39,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         const val AXIS_YAW = 0
         const val AXIS_PITCH = 1
         const val AIM_SPEED = 200   // remote: 100 slow / 400 fast
+        const val RETRY_MS = 3000L
+        const val ENDLESS_RETRIES = 1_000_000  // RootEncoder counts down; reset after each success
     }
 
     private lateinit var preview: SurfaceView
@@ -66,6 +68,15 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private var stream: GenericStream? = null
     private var link: CameraLink? = null
+
+    // The user's Start/Stop decides; connection problems never end the stream on their own.
+    private var wantStream = false
+    private var currentTarget = ""
+    private var attempts = 0
+    private var tally = ""
+    private val retryHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private lateinit var tallyFrame: View
+    private lateinit var tallyBadge: TextView
     private lateinit var gimbal: GimbalBle
     private var gimbalState = GimbalBle.State.IDLE
     private var tracking = false
@@ -114,6 +125,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         gimbalStatus = findViewById(R.id.gimbalStatus)
         trackInfo = findViewById(R.id.trackInfo)
         liveBadge = findViewById(R.id.liveBadge)
+        tallyFrame = findViewById(R.id.tallyFrame)
+        tallyBadge = findViewById(R.id.tallyBadge)
         autoZoomSwitch = findViewById(R.id.autoZoom)
         camMode = findViewById(R.id.camMode)
         resolution = findViewById(R.id.resolution)
@@ -191,7 +204,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
 
     private fun requestPermissionsIfNeeded() {
-        if (hasAll()) setupStream() else ActivityCompat.requestPermissions(this, neededPermissions(), 1)
+        // Notifications are optional (the streaming notification is hidden without it).
+        val optional = if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+        if (hasAll()) {
+            setupStream()
+            if (optional.isNotEmpty()) ActivityCompat.requestPermissions(this, optional, 2)
+        } else ActivityCompat.requestPermissions(this, neededPermissions() + optional, 1)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -378,7 +398,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private fun setupStream() {
         if (stream != null) return
         val s = GenericStream(this, this)
-        s.getStreamClient().setReTries(10)
+        s.getStreamClient().setReTries(ENDLESS_RETRIES)
         logCameras()
         var ok = prepareVideo(s)
         if (!ok && quality.id != VideoQuality.DEFAULT_ID) {
@@ -418,11 +438,18 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         wasStopped = true
     }
 
+    /** With the foreground service the camera normally stays open: only a closed one is replaced. */
+    private fun cameraNeedsRecovery(): Boolean {
+        if (!wantStream) return true
+        val cam = stream?.videoSource as? Camera2Source ?: return false
+        return !cam.isRunning()
+    }
+
     override fun onStart() {
         super.onStart()
         if (wasStopped) {
             wasStopped = false
-            recoverCamera()
+            if (cameraNeedsRecovery()) recoverCamera()
         }
     }
 
@@ -443,18 +470,106 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun toggleStream() {
         val s = stream ?: return requestPermissionsIfNeeded()
-        if (s.isStreaming) {
-            s.stopStream()
-            setStreamUi(false, "Stream: stopped")
+        if (wantStream || s.isStreaming) {
+            stopStreaming("Stream: stopped")
             return
         }
         val target = streamTarget() ?: return
         saveSrtFields()
         startPreview()
+        wantStream = true
+        currentTarget = target
+        attempts = 0
+        configureClient(s)
         s.startStream(target)
         resolution.isEnabled = false
         setStreamUi(true, "Stream: connecting to ${target.substringBefore('?')}…")
+        // Keeps camera, microphone and network alive in the background and with the screen off.
+        StreamService.show(this, "Connecting to ${shortTarget()}…")
         startLink(target)
+    }
+
+    private fun configureClient(s: GenericStream) {
+        s.getStreamClient().setReTries(ENDLESS_RETRIES)
+        // SRT runs over UDP: without this a laptop that silently disappeared is never noticed.
+        if (currentTarget.startsWith("srt://", ignoreCase = true)) s.getStreamClient().setCheckServerAlive(true)
+    }
+
+    private fun stopStreaming(text: String) {
+        wantStream = false
+        retryHandler.removeCallbacksAndMessages(null)
+        stream?.let { if (it.isStreaming) it.stopStream() }
+        StreamService.stop(this)
+        setStreamUi(false, text)
+    }
+
+    /** Endless reconnect: RootEncoder's own retry while it allows, else a fresh start. */
+    private fun reconnect(reason: String) {
+        val s = stream ?: return
+        if (!wantStream) return
+        attempts++
+        val status = "Stream: reconnecting (attempt $attempts) — $reason"
+        if (s.getStreamClient().reTry(RETRY_MS, reason, null)) {
+            setStreamUi(true, status)
+        } else {
+            if (s.isStreaming) s.stopStream()
+            setStreamUi(true, status)
+            retryHandler.postDelayed({
+                if (wantStream && !s.isStreaming) { configureClient(s); s.startStream(currentTarget) }
+            }, RETRY_MS)
+        }
+        StreamService.show(this, "Reconnecting to ${shortTarget()} (attempt $attempts)")
+    }
+
+    private fun shortTarget(): String = StreamTarget.parseSrt(currentTarget)?.let { "${it.camera} @ ${it.host}" }
+        ?: currentTarget.substringBefore('?')
+
+    /** Tally from broadcast-control: frame + badge, short vibration when going on air. */
+    private fun showTally(t: String) {
+        val before = tally
+        tally = t
+        val (color, label) = when (t) {
+            "live" -> 0xFFE53935.toInt() to "● ON AIR"
+            "secondary" -> 0xFFE53935.toInt() to "● ON AIR · inset"
+            "returning" -> 0xFFFB8C00.toInt() to "NEXT · after replay"
+            "selected" -> 0xFF43A047.toInt() to "PROGRAM · not live"
+            else -> 0 to ""
+        }
+        if (label.isEmpty()) {
+            tallyFrame.visibility = View.GONE
+            tallyBadge.visibility = View.GONE
+        } else {
+            tallyFrame.background = android.graphics.drawable.GradientDrawable().apply {
+                setStroke((10 * resources.displayMetrics.density).toInt(), color)
+            }
+            tallyFrame.visibility = View.VISIBLE
+            tallyBadge.text = label
+            tallyBadge.setBackgroundColor(color)
+            tallyBadge.visibility = View.VISIBLE
+        }
+        val onAir = t == "live" || t == "secondary"
+        if (onAir && before != "live" && before != "secondary") vibrate()
+        if (wantStream) StreamService.show(this, (if (label.isNotEmpty()) "$label · " else "") + "streaming ${shortTarget()}")
+    }
+
+    private fun vibrate() {
+        try {
+            val v = if (Build.VERSION.SDK_INT >= 31)
+                (getSystemService(VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
+            else @Suppress("DEPRECATION") (getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator)
+            // As a communication request (like an incoming internet call). Tested on MIUI:
+            // TOUCH and NOTIFICATION vibrations were off in the phone's settings
+            // (IGNORED_FOR_SETTINGS), ALARM was cancelled for normal apps (CANCELLED_BY_APP_OPS).
+            val effect = android.os.VibrationEffect.createWaveform(longArrayOf(0, 250, 120, 250), -1)
+            if (Build.VERSION.SDK_INT >= 33) {
+                v.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_COMMUNICATION_REQUEST))
+            } else if (Build.VERSION.SDK_INT >= 26) {
+                @Suppress("DEPRECATION")
+                v.vibrate(effect, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST).build())
+            } else @Suppress("DEPRECATION") v.vibrate(250)
+        } catch (e: Exception) {
+            android.util.Log.w("ChameleonStream", "vibrate", e)
+        }
     }
 
     private val useSrt get() = protocol.checkedRadioButtonId == R.id.protoSrt
@@ -558,7 +673,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
                 val z = cam?.let { (zoom.goal ?: it.getZoom()).let { g -> if (range != null) g.coerceIn(range.lower, range.upper) else g } }
                 CameraLink.Snapshot(z, range?.lower, range?.upper, role.key, remoteZoomAllowed())
             },
-            onZoom = { z -> applyRemoteZoom(z) }).also { it.start() }
+            onZoom = { z -> applyRemoteZoom(z) },
+            onTally = { t -> showTally(t) }).also { it.start() }
     }
 
     /** Gimbal mode with auto zoom: the gimbal decides, the operator cannot zoom. */
@@ -578,22 +694,22 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         if (!on) { link?.stop(); link = null }
         resolution.isEnabled = !on
         streamStatus.text = text
-        liveBadge.visibility = if (on && text.contains("live")) View.VISIBLE else View.GONE
+        liveBadge.visibility = if (on && text.startsWith("Stream: live")) View.VISIBLE else View.GONE
     }
 
     override fun onConnectionStarted(url: String) {}
-    override fun onConnectionSuccess() = runOnUiThread { setStreamUi(true, "Stream: live") }
-    override fun onConnectionFailed(reason: String) = runOnUiThread {
-        val s = stream ?: return@runOnUiThread
-        if (s.getStreamClient().reTry(5000, reason, null)) {
-            setStreamUi(true, "Stream: retrying… ($reason)")
-        } else {
-            s.stopStream()
-            setStreamUi(false, "Stream failed: $reason")
-        }
+    override fun onConnectionSuccess() = runOnUiThread {
+        attempts = 0
+        stream?.getStreamClient()?.setReTries(ENDLESS_RETRIES)
+        setStreamUi(true, "Stream: live")
+        StreamService.show(this, "Streaming ${shortTarget()}")
     }
-    override fun onDisconnect() = runOnUiThread { if (stream?.isStreaming != true) setStreamUi(false, "Stream: disconnected") }
-    override fun onAuthError() = runOnUiThread { stream?.stopStream(); setStreamUi(false, "Stream: authentication error") }
+    override fun onConnectionFailed(reason: String) = runOnUiThread { reconnect(reason) }
+    override fun onDisconnect() = runOnUiThread {
+        // Also called by our own restart; only a stop the user wanted ends the stream.
+        if (!wantStream && stream?.isStreaming != true) setStreamUi(false, "Stream: disconnected")
+    }
+    override fun onAuthError() = runOnUiThread { stopStreaming("Stream: authentication error (check password/passphrase)") }
     override fun onAuthSuccess() {}
     override fun onNewBitrate(bitrate: Long) = runOnUiThread {
         if (stream?.isStreaming == true) streamStatus.text =
@@ -793,6 +909,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     // ---------------------------------------------------------------- lifecycle
 
     override fun onDestroy() {
+        wantStream = false
+        retryHandler.removeCallbacksAndMessages(null)
+        StreamService.stop(this)
         link?.stop()
         zoom.release()
         if (tracking) gimbal.send(Protocol.tracking(false))

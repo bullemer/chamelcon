@@ -20,8 +20,9 @@ import java.util.concurrent.TimeUnit
  *
  * While streaming over SRT the app POSTs battery, charging, temperature, thermal status and
  * zoom to http://<laptop>:5000/api/camera-report/<cam>. Long poll: the server holds the
- * request up to ~28 s and answers at once when the operator presses a zoom button, so there
- * is about one request every 30 s while nothing happens.
+ * request up to ~28 s and answers at once when the operator presses a zoom button or the
+ * camera's tally changes (live / selected / secondary / returning / ""), so there is about
+ * one request every 30 s while nothing happens.
  */
 class CameraLink(
     private val ctx: Context,
@@ -32,6 +33,8 @@ class CameraLink(
     private val snapshot: () -> Snapshot,
     /** Runs on the main thread when the operator asked for a zoom. */
     private val onZoom: (Float) -> Unit,
+    /** Runs on the main thread when the tally changes; "" = not in the picture or unknown. */
+    private val onTally: (String) -> Unit = {},
 ) {
     data class Snapshot(val zoom: Float?, val zoomMin: Float?, val zoomMax: Float?, val mode: String, val remoteZoom: Boolean)
 
@@ -39,6 +42,7 @@ class CameraLink(
     @Volatile private var running = false
     private var thread: Thread? = null
     private var knownSeq: Int? = null   // null until the first answer: old requests are not applied
+    private var knownTally: String? = null
 
     @Volatile var lastError: String? = null
         private set
@@ -53,6 +57,7 @@ class CameraLink(
         running = false
         thread?.interrupt()
         thread = null
+        if (knownTally != null) { knownTally = null; main.post { onTally("") } }
     }
 
     private fun loop() {
@@ -64,11 +69,17 @@ class CameraLink(
                 val zoom = if (answer.isNull("zoom")) null else answer.optDouble("zoom").toFloat()
                 if (knownSeq != null && seq != knownSeq && zoom != null) main.post { onZoom(zoom) }
                 knownSeq = seq
+                if (answer.has("tally")) {
+                    val tally = answer.optString("tally", "")
+                    if (tally != knownTally) { knownTally = tally; main.post { if (running) onTally(tally) } }
+                }
             } catch (e: InterruptedException) {
                 return
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
                 Log.w(TAG, "report to $host failed: $lastError")
+                // No contact: the tally is unknown, do not keep showing ON AIR.
+                if (knownTally != null && knownTally != "") { knownTally = null; main.post { onTally("") } }
                 try { Thread.sleep(RETRY_MS) } catch (ie: InterruptedException) { return }
             }
         }
@@ -128,6 +139,7 @@ class CameraLink(
         o.put("app", "chameleon-stream " + appVersion())
         // Long poll only once we know the current request number (first call answers at once).
         knownSeq?.let { o.put("wait", true); o.put("zoom_seq", it) }
+        knownTally?.let { o.put("tally", it) }
         return o
     }
 
