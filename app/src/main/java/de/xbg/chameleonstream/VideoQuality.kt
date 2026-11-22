@@ -13,6 +13,7 @@ data class VideoQuality(val id: String, val width: Int, val height: Int, val h26
     companion object {
         const val FPS = 30
         val all = listOf(
+            VideoQuality("480p", 854, 480, 1_000_000, 600_000),
             VideoQuality("720p", 1280, 720, 3_000_000, 1_800_000),
             VideoQuality("1080p", 1920, 1080, 6_000_000, 3_500_000),
             VideoQuality("1440p", 2560, 1440, 10_000_000, 6_000_000),

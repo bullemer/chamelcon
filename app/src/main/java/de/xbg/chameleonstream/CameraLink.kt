@@ -35,6 +35,8 @@ class CameraLink(
     private val onZoom: (Float) -> Unit,
     /** Runs on the main thread when the tally changes; "" = not in the picture or unknown. */
     private val onTally: (String) -> Unit = {},
+    /** Runs on the main thread when the dashboard's settings for this camera are new or changed. */
+    private val onConfig: (RemoteConfig) -> Unit = {},
 ) {
     data class Snapshot(val zoom: Float?, val zoomMin: Float?, val zoomMax: Float?, val mode: String, val remoteZoom: Boolean)
 
@@ -43,6 +45,7 @@ class CameraLink(
     private var thread: Thread? = null
     private var knownSeq: Int? = null   // null until the first answer: old requests are not applied
     private var knownTally: String? = null
+    private var knownConfigKey: String? = null
 
     @Volatile var lastError: String? = null
         private set
@@ -69,6 +72,12 @@ class CameraLink(
                 val zoom = if (answer.isNull("zoom")) null else answer.optDouble("zoom").toFloat()
                 if (knownSeq != null && seq != knownSeq && zoom != null) main.post { onZoom(zoom) }
                 knownSeq = seq
+                val cfg = answer.optJSONObject("config")
+                val key = answer.optString("config_key", "")
+                if (cfg != null && key.isNotEmpty() && key != knownConfigKey) {
+                    knownConfigKey = key
+                    RemoteConfig.parse(cfg)?.let { c -> main.post { if (running) onConfig(c) } }
+                }
                 if (answer.has("tally")) {
                     val tally = answer.optString("tally", "")
                     if (tally != knownTally) { knownTally = tally; main.post { if (running) onTally(tally) } }
@@ -140,6 +149,7 @@ class CameraLink(
         // Long poll only once we know the current request number (first call answers at once).
         knownSeq?.let { o.put("wait", true); o.put("zoom_seq", it) }
         knownTally?.let { o.put("tally", it) }
+        knownConfigKey?.let { o.put("config_key", it) }
         return o
     }
 
@@ -152,5 +162,22 @@ class CameraLink(
         const val PORT = 5000
         const val RETRY_MS = 10_000L
         private val THERMAL = listOf("none", "light", "moderate", "severe", "critical", "emergency", "shutdown")
+    }
+}
+
+/** Camera settings the dashboard (Cams tab) asks of this phone. */
+data class RemoteConfig(val mode: CamMode, val width: Int, val height: Int, val kbps: Int, val fps: Int, val latencyMs: Int) {
+    companion object {
+        fun parse(o: JSONObject): RemoteConfig? = try {
+            RemoteConfig(
+                mode = CamMode.byKey(o.getString("mode")),
+                width = o.getInt("width"), height = o.getInt("height"),
+                kbps = o.getInt("kbps"), fps = o.optInt("fps", VideoQuality.FPS),
+                latencyMs = o.getInt("latency_ms"),
+            ).takeIf { it.width > 0 && it.height > 0 && it.kbps > 0 }
+        } catch (e: Exception) {
+            Log.w(CameraLink.TAG, "bad config $o", e)
+            null
+        }
     }
 }

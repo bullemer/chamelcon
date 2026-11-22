@@ -325,8 +325,18 @@
                 android:textColor="#FFFFFF"
                 android:textColorHint="#777777"
                 android:textSize="14sp" />
-            </LinearLayout>
 
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/followDashboard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:checked="true"
+                    android:text="Take mode, resolution, bitrate and latency from the dashboard"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+            </LinearLayout>
             <LinearLayout
                 android:id="@+id/urlBox"
                 android:layout_width="match_parent"

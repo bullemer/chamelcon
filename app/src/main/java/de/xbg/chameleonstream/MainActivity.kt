@@ -90,6 +90,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private lateinit var reporterBox: LinearLayout
     private lateinit var btnSwitchCam: Button
     private lateinit var stabilize: SwitchCompat
+    private lateinit var followDashboard: SwitchCompat
+    /** Bitrate from the dashboard (kbit/s, H.264 scale); null = the resolution's default. */
+    private var remoteKbps: Int? = null
+    /** Dashboard settings waiting until this camera is off air (a restart would show as a hiccup). */
+    private var pendingConfig: RemoteConfig? = null
+    /** A dashboard config this phone could not apply (e.g. resolution not supported): not retried. */
+    private var failedConfig: RemoteConfig? = null
     private var quality = VideoQuality.byId(null)
     private var hevc = false
     private var role = CamMode.GIMBAL
@@ -133,6 +140,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         gimbalBox = findViewById(R.id.gimbalBox)
         codec = findViewById(R.id.codec)
         reporterBox = findViewById(R.id.reporterBox)
+        followDashboard = findViewById(R.id.followDashboard)
+        followDashboard.isChecked = prefs.getBoolean("followDashboard", true)
+        followDashboard.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean("followDashboard", on).apply()
+            if (!on) pendingConfig = null
+        }
         btnSwitchCam = findViewById(R.id.btnSwitchCam)
         stabilize = findViewById(R.id.stabilize)
         role = CamMode.byKey(prefs.getString("camMode", null))
@@ -249,7 +262,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         resolution.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 val q = VideoQuality.all[pos]
-                if (q != quality) reconfigureVideo(q, hevc)
+                if (q != quality) { remoteKbps = null; reconfigureVideo(q, hevc) }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
@@ -365,9 +378,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         return ok
     }
 
+    /** Dashboard bitrate (scaled for H.265 like the built-in table) or the resolution's default. */
+    private fun videoBitrate(q: VideoQuality = quality, kbps: Int? = remoteKbps): Int =
+        kbps?.let { k -> if (hevc) (k * 1000L * q.h265 / q.h264).toInt() else k * 1000 } ?: q.bitrate(hevc)
+
     private fun prepareVideo(s: GenericStream): Boolean = try {
         s.setVideoCodec(if (hevc) com.pedro.common.VideoCodec.H265 else com.pedro.common.VideoCodec.H264)
-        s.prepareVideo(width = quality.width, height = quality.height, bitrate = quality.bitrate(hevc),
+        s.prepareVideo(width = quality.width, height = quality.height, bitrate = videoBitrate(),
             fps = VideoQuality.FPS, iFrameInterval = 1, rotation = CameraHelper.getCameraOrientation(this))
     } catch (e: IllegalArgumentException) {
         android.util.Log.w("ChameleonStream", "prepareVideo ${quality.id} failed", e)
@@ -550,6 +567,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         val onAir = t == "live" || t == "secondary"
         if (onAir && before != "live" && before != "secondary") vibrate()
         if (wantStream) StreamService.show(this, (if (label.isNotEmpty()) "$label · " else "") + "streaming ${shortTarget()}")
+        if (!onAir && pendingConfig != null) applyPendingConfig()
     }
 
     private fun vibrate() {
@@ -674,7 +692,61 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
                 CameraLink.Snapshot(z, range?.lower, range?.upper, role.key, remoteZoomAllowed())
             },
             onZoom = { z -> applyRemoteZoom(z) },
-            onTally = { t -> showTally(t) }).also { it.start() }
+            onTally = { t -> showTally(t) },
+            onConfig = { c -> if (followDashboard.isChecked) { pendingConfig = c; applyPendingConfig() } }).also { it.start() }
+    }
+
+    /**
+     * Settings from the dashboard's Cams tab (mount -> mode, quality -> resolution + bitrate,
+     * SRT latency). A bitrate change is applied on the fly; mode, resolution or latency need a
+     * short stream restart, which waits while this camera is on air. The camera slot stays.
+     */
+    private fun applyPendingConfig() {
+        val c = pendingConfig ?: return
+        if (!followDashboard.isChecked) { pendingConfig = null; return }
+        val q = VideoQuality.all.firstOrNull { it.width == c.width && it.height == c.height }
+        if (q == null) {
+            pendingConfig = null
+            toast("Dashboard asks for ${c.width}×${c.height}: not offered by this app")
+            return
+        }
+        if (c.fps != VideoQuality.FPS) android.util.Log.i("ChameleonStream", "dashboard fps ${c.fps} ignored (app streams ${VideoQuality.FPS})")
+        val latencyChange = useSrt && (srtLatency.text.toString().toIntOrNull() ?: -1) != c.latencyMs
+        val restart = c.mode != role || q != quality || latencyChange
+        val s = stream
+        if (!restart) {
+            pendingConfig = null
+            val bps = videoBitrate(q, c.kbps)
+            val changed = bps != videoBitrate()
+            remoteKbps = c.kbps
+            if (changed && s != null) {
+                if (s.isStreaming) s.setVideoBitrateOnFly(bps) else reconfigureVideo(quality, hevc)
+                toast("Dashboard: %.1f Mbit/s".format(bps / 1_000_000.0))
+            }
+            return
+        }
+        if (c == failedConfig) { pendingConfig = null; return }
+        if (tally == "live" || tally == "secondary") {
+            streamStatus.text = "Stream: live · dashboard settings follow when this camera is off air"
+            return
+        }
+        pendingConfig = null
+        val wasStreaming = wantStream
+        if (wasStreaming) stopStreaming("Stream: applying dashboard settings…")
+        remoteKbps = c.kbps
+        if (c.mode != role) {
+            // Keep the camera slot: the dashboard set up this slot, not the mode's usual one.
+            prefs.edit().putString("srtCamera_${c.mode.key}",
+                StreamTarget.cameras[srtCamera.selectedItemPosition.coerceAtLeast(0)]).apply()
+            camMode.check(radioOf(c.mode))     // -> changeMode (stream is stopped now)
+        }
+        if (!reconfigureVideo(q, hevc)) failedConfig = c
+        if (latencyChange) srtLatency.setText(c.latencyMs.toString())
+        saveSrtFields()
+        val gimbalHint = if (role == CamMode.GIMBAL && gimbalState != GimbalBle.State.READY) " — connect the gimbal" else ""
+        toast("Dashboard settings: ${role.key} · ${quality.height}p · %.1f Mbit/s · ${c.latencyMs} ms$gimbalHint"
+            .format(videoBitrate() / 1_000_000.0))
+        if (wasStreaming) toggleStream()
     }
 
     /** Gimbal mode with auto zoom: the gimbal decides, the operator cannot zoom. */
