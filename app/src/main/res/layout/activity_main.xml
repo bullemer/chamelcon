@@ -46,6 +46,58 @@
             android:orientation="vertical"
             android:padding="12dp">
 
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Camera mode"
+                android:textColor="#BBBBBB"
+                android:textSize="12sp" />
+
+            <RadioGroup
+                android:id="@+id/camMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <RadioButton
+                    android:id="@+id/modeGimbal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="#FFFFFF"
+                    android:text="Gimbal tracking"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+                <RadioButton
+                    android:id="@+id/modeFixed"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="#FFFFFF"
+                    android:text="Fixed wide"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </RadioGroup>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Resolution sent to the server"
+                android:textColor="#BBBBBB"
+                android:textSize="12sp" />
+
+            <Spinner
+                android:id="@+id/resolution"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:backgroundTint="#FFFFFF"
+                android:popupBackground="#222222" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="8dp"
+                android:background="#444444" />
+
             <RadioGroup
                 android:id="@+id/protocol"
                 android:layout_width="match_parent"
@@ -232,104 +284,111 @@
                 android:layout_marginVertical="10dp"
                 android:background="#444444" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Sport / mode"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-
-            <Spinner
-                android:id="@+id/mode"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF"
-                android:popupBackground="#222222" />
-
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/autoZoom"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="Auto zoom (gimbal controls camera zoom)"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnGimbal"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Connect gimbal" />
-
-            <Button
-                android:id="@+id/btnTrack"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:enabled="false"
-                android:text="Start tracking" />
-
-            <TextView
-                android:id="@+id/aimLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Aim (hold)"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-
             <LinearLayout
+                android:id="@+id/gimbalBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
-                <Button
-                    android:id="@+id/btnLeft"
-                    android:layout_width="0dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:enabled="false"
-                    android:text="◀"
-                    android:textSize="18sp" />
-                <Button
-                    android:id="@+id/btnUp"
-                    android:layout_width="0dp"
+                    android:text="Sport / mode"
+                    android:textColor="#BBBBBB"
+                    android:textSize="12sp" />
+
+                <Spinner
+                    android:id="@+id/mode"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:enabled="false"
-                    android:text="▲"
-                    android:textSize="18sp" />
-                <Button
-                    android:id="@+id/btnDown"
-                    android:layout_width="0dp"
+                    android:backgroundTint="#FFFFFF"
+                    android:popupBackground="#222222" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/autoZoom"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:enabled="false"
-                    android:text="▼"
-                    android:textSize="18sp" />
+                    android:checked="true"
+                    android:text="Auto zoom (gimbal controls camera zoom)"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
                 <Button
-                    android:id="@+id/btnRight"
-                    android:layout_width="0dp"
+                    android:id="@+id/btnGimbal"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
+                    android:text="Connect gimbal" />
+
+                <Button
+                    android:id="@+id/btnTrack"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:enabled="false"
-                    android:text="▶"
-                    android:textSize="18sp" />
+                    android:text="Start tracking" />
+
+                <TextView
+                    android:id="@+id/aimLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Aim (hold)"
+                    android:textColor="#BBBBBB"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <Button
+                        android:id="@+id/btnLeft"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:enabled="false"
+                        android:text="◀"
+                        android:textSize="18sp" />
+                    <Button
+                        android:id="@+id/btnUp"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:enabled="false"
+                        android:text="▲"
+                        android:textSize="18sp" />
+                    <Button
+                        android:id="@+id/btnDown"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:enabled="false"
+                        android:text="▼"
+                        android:textSize="18sp" />
+                    <Button
+                        android:id="@+id/btnRight"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:enabled="false"
+                        android:text="▶"
+                        android:textSize="18sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/gimbalStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Gimbal: not connected"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Tip: close the XbotGo app first — the gimbal accepts only one connection."
+                    android:textColor="#888888"
+                    android:textSize="11sp" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/gimbalStatus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Gimbal: not connected"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Tip: close the XbotGo app first — the gimbal accepts only one connection."
-                android:textColor="#888888"
-                android:textSize="11sp" />
         </LinearLayout>
     </ScrollView>
 </FrameLayout>

@@ -71,6 +71,11 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private var status = ""   // last gimbal status line (version, battery …)
 
     private lateinit var aimButtons: List<Button>
+    private lateinit var camMode: RadioGroup
+    private lateinit var resolution: Spinner
+    private lateinit var gimbalBox: LinearLayout
+    private var quality = VideoQuality.byId(null)
+    private val fixedMode get() = camMode.checkedRadioButtonId == R.id.modeFixed
     private lateinit var aimLabel: TextView
     private val tilt = TiltHold()
     private var pitchNow: Float? = null
@@ -103,18 +108,22 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         trackInfo = findViewById(R.id.trackInfo)
         liveBadge = findViewById(R.id.liveBadge)
         autoZoomSwitch = findViewById(R.id.autoZoom)
+        camMode = findViewById(R.id.camMode)
+        resolution = findViewById(R.id.resolution)
+        gimbalBox = findViewById(R.id.gimbalBox)
+        quality = VideoQuality.byId(prefs.getString("quality", null))
 
         gimbal = GimbalBle(this, this)
         zoom = AutoZoom({ stream?.videoSource as? Camera2Source }) { z ->
             zoomText = if (z > 1.005f) "zoom %.1fx".format(z) else ""
             refreshInfo()
         }
-        zoom.enabled = prefs.getBoolean("autoZoom", true)
-        autoZoomSwitch.isChecked = zoom.enabled
+        autoZoomSwitch.isChecked = prefs.getBoolean("autoZoom", true)
         autoZoomSwitch.setOnCheckedChangeListener { _, on ->
-            zoom.enabled = on
             prefs.edit().putBoolean("autoZoom", on).apply()
+            applyCameraMode()
         }
+        setupModeAndQuality()
         setupPinchZoom()
 
         url.setText(prefs.getString("url", ""))
@@ -184,16 +193,109 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         }
     }
 
+    // ---------------------------------------------------------------- camera mode + resolution
+
+    private fun setupModeAndQuality() {
+        camMode.check(if (prefs.getString("camMode", "gimbal") == "fixed") R.id.modeFixed else R.id.modeGimbal)
+        camMode.setOnCheckedChangeListener { _, _ ->
+            prefs.edit().putString("camMode", if (fixedMode) "fixed" else "gimbal").apply()
+            if (fixedMode && gimbalState != GimbalBle.State.IDLE && gimbalState != GimbalBle.State.DISCONNECTED) {
+                if (tracking) gimbal.send(Protocol.tracking(false))
+                gimbal.disconnect()
+                onState(GimbalBle.State.DISCONNECTED, "off (fixed camera mode)")
+            }
+            applyCameraMode()
+        }
+        resolution.adapter = ArrayAdapter(this, R.layout.spinner_item, VideoQuality.all.map { it.label }).also {
+            it.setDropDownViewResource(R.layout.spinner_dropdown_item)
+        }
+        resolution.setSelection(VideoQuality.all.indexOf(quality))
+        resolution.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = changeQuality(VideoQuality.all[pos])
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        applyCameraMode(moveZoom = false)
+    }
+
+    /**
+     * Gimbal mode: gimbal panel visible, auto zoom per switch, home zoom 1x.
+     * Fixed mode: no gimbal, no auto zoom, camera at the saved framing (default: widest, i.e.
+     * the ultra-wide lens on phones that expose it as zoom < 1x). Pinch to frame.
+     */
+    private fun applyCameraMode(moveZoom: Boolean = true) {
+        gimbalBox.visibility = if (fixedMode) View.GONE else View.VISIBLE
+        zoom.home = if (fixedMode) prefs.getFloat("fixedZoom", 0f) else 1f
+        zoom.enabled = !fixedMode && autoZoomSwitch.isChecked
+        if (moveZoom || fixedMode) zoom.reset()
+    }
+
+    private fun changeQuality(q: VideoQuality) {
+        if (q == quality) return
+        val s = stream
+        if (s != null && s.isStreaming) {
+            toast("Stop the stream to change the resolution")
+            resolution.setSelection(VideoQuality.all.indexOf(quality))
+            return
+        }
+        val old = quality
+        quality = q
+        if (s != null) {
+            val wasPreview = s.isOnPreview
+            if (wasPreview) s.stopPreview()
+            if (!prepareVideo(s)) {
+                toast("${q.height}p is not supported by this camera")
+                quality = old
+                resolution.setSelection(VideoQuality.all.indexOf(old))
+                prepareVideo(s)
+            }
+            if (wasPreview && preview.holder.surface.isValid) startPreview()
+            zoom.reset()
+        }
+        prefs.edit().putString("quality", quality.id).apply()
+    }
+
+    private fun prepareVideo(s: GenericStream): Boolean = try {
+        s.prepareVideo(width = quality.width, height = quality.height, bitrate = quality.bitrate,
+            fps = VideoQuality.FPS, iFrameInterval = 1, rotation = CameraHelper.getCameraOrientation(this))
+    } catch (e: IllegalArgumentException) {
+        android.util.Log.w("ChameleonStream", "prepareVideo ${quality.id} failed", e)
+        false
+    }
+
+    /** Logs the phone's cameras once (lens, zoom range, sizes) — helps with wide-angle support. */
+    private fun logCameras() {
+        try {
+            val cm = getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+            for (id in cm.cameraIdList) {
+                val c = cm.getCameraCharacteristics(id)
+                val k = android.hardware.camera2.CameraCharacteristics::class.java
+                val facing = c.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING)
+                val focal = c.get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.joinToString()
+                val zr = if (Build.VERSION.SDK_INT >= 30) c.get(android.hardware.camera2.CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.toString() else "n/a"
+                val sizes = c.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?.getOutputSizes(android.graphics.SurfaceTexture::class.java)?.take(6)?.joinToString()
+                android.util.Log.i("ChameleonCams", "camera $id facing=$facing focal=[$focal] zoomRange=$zr sizes=$sizes ${k.simpleName}")
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("ChameleonCams", "camera list failed", e)
+        }
+    }
+
     // ---------------------------------------------------------------- streaming
 
     private fun setupStream() {
         if (stream != null) return
         val s = GenericStream(this, this)
         s.getStreamClient().setReTries(10)
-        val ok = try {
-            s.prepareVideo(width = 1920, height = 1080, bitrate = 6_000_000, fps = 30, iFrameInterval = 1,
-                rotation = CameraHelper.getCameraOrientation(this)) &&
-                s.prepareAudio(sampleRate = 44100, isStereo = true, bitrate = 128_000)
+        logCameras()
+        var ok = prepareVideo(s)
+        if (!ok && quality.id != VideoQuality.DEFAULT_ID) {
+            quality = VideoQuality.byId(VideoQuality.DEFAULT_ID)
+            resolution.setSelection(VideoQuality.all.indexOf(quality))
+            ok = prepareVideo(s)
+        }
+        ok = ok && try {
+            s.prepareAudio(sampleRate = 44100, isStereo = true, bitrate = 128_000)
         } catch (e: IllegalArgumentException) {
             false
         }
@@ -203,7 +305,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun startPreview() {
         val s = stream ?: return
-        if (!s.isOnPreview) s.startPreview(preview)
+        if (!s.isOnPreview) {
+            s.startPreview(preview)
+            if (fixedMode) preview.postDelayed({ zoom.reset() }, 500)
+        }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {}
@@ -255,6 +360,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         saveSrtFields()
         startPreview()
         s.startStream(target)
+        resolution.isEnabled = false
         setStreamUi(true, "Stream: connecting to ${target.substringBefore('?')}…")
     }
 
@@ -344,6 +450,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun setStreamUi(on: Boolean, text: String) {
         btnStream.text = if (on) "Stop stream" else "Start stream"
+        resolution.isEnabled = !on
         streamStatus.text = text
         liveBadge.visibility = if (on && text.contains("live")) View.VISIBLE else View.GONE
     }
@@ -363,7 +470,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     override fun onAuthError() = runOnUiThread { stream?.stopStream(); setStreamUi(false, "Stream: authentication error") }
     override fun onAuthSuccess() {}
     override fun onNewBitrate(bitrate: Long) = runOnUiThread {
-        if (stream?.isStreaming == true) streamStatus.text = "Stream: live · %.1f Mbit/s".format(bitrate / 1_000_000.0)
+        if (stream?.isStreaming == true) streamStatus.text = "Stream: live · ${quality.height}p · %.1f Mbit/s".format(bitrate / 1_000_000.0)
     }
 
     // ---------------------------------------------------------------- gimbal
@@ -504,7 +611,11 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             val cam = stream?.videoSource as? Camera2Source
             if (!zoom.enabled && cam != null && ev.pointerCount > 1) {
                 cam.setZoom(ev)
-                zoomText = if (cam.getZoom() > 1.005f) "zoom %.1fx".format(cam.getZoom()) else ""
+                zoomText = "zoom %.2fx".format(cam.getZoom())
+                if (fixedMode) {
+                    zoom.home = cam.getZoom()
+                    prefs.edit().putFloat("fixedZoom", cam.getZoom()).apply()
+                }
                 refreshInfo()
             }
             true

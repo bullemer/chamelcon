@@ -15,6 +15,9 @@ class AutoZoom(private val camera: () -> Camera2Source?, private val onZoom: (Fl
     private var target = 1f
     private var running = false
 
+    /** Zoom used when idle / after reset: 1x with the gimbal, the user's framing in fixed mode (0 = widest). */
+    var home = 1f
+
     var enabled = true
         set(v) { field = v; if (!v) reset() }
 
@@ -26,9 +29,9 @@ class AutoZoom(private val camera: () -> Camera2Source?, private val onZoom: (Fl
         if (!running) { running = true; main.post(step) }
     }
 
-    /** Back to wide angle (XbotGo does this when recording stops). */
+    /** Back to the home zoom (XbotGo resets to 1x when recording stops). */
     fun reset() {
-        target = 1f
+        target = home
         if (!running) { running = true; main.post(step) }
     }
 
@@ -37,6 +40,8 @@ class AutoZoom(private val camera: () -> Camera2Source?, private val onZoom: (Fl
             val cam = camera()
             if (cam == null || !cam.isRunning()) { running = false; return }
             val cur = cam.getZoom()
+            val range = cam.getZoomRange()
+            target = target.coerceIn(range.lower, range.upper)
             if (abs(cur - target) <= 1e-4f) { running = false; return }
             val next = if (cur < target) minOf(cur + STEP, target) else maxOf(cur - STEP, target)
             cam.setZoom(next)
