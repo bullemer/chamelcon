@@ -18,6 +18,9 @@ class AutoZoom(private val camera: () -> Camera2Source?, private val onZoom: (Fl
     /** Zoom used when idle / after reset: 1x with the gimbal, the user's framing in fixed mode (0 = widest). */
     var home = 1f
 
+    /** The zoom being glided to, or null when the camera is at rest. */
+    val goal: Float? get() = if (running) target else null
+
     var enabled = true
         set(v) { field = v; if (!v) reset() }
 

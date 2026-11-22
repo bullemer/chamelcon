@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private var aiText = ""
 
     private var stream: GenericStream? = null
+    private var link: CameraLink? = null
     private lateinit var gimbal: GimbalBle
     private var gimbalState = GimbalBle.State.IDLE
     private var tracking = false
@@ -453,6 +454,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         s.startStream(target)
         resolution.isEnabled = false
         setStreamUi(true, "Stream: connecting to ${target.substringBefore('?')}…")
+        startLink(target)
     }
 
     private val useSrt get() = protocol.checkedRadioButtonId == R.id.protoSrt
@@ -544,8 +546,36 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             .apply()
     }
 
+    /** Status + remote zoom link to broadcast-control; only for SRT targets (the laptop's address). */
+    private fun startLink(target: String) {
+        link?.stop()
+        val t = StreamTarget.parseSrt(target) ?: return
+        link = CameraLink(this, t.host, t.camera, t.cameraPassword,
+            snapshot = {
+                val cam = (stream?.videoSource as? Camera2Source)?.takeIf { it.isRunning() }
+                val range = try { cam?.getZoomRange() } catch (e: Exception) { null }
+                // While gliding report where the zoom is going, not where it happens to be.
+                val z = cam?.let { (zoom.goal ?: it.getZoom()).let { g -> if (range != null) g.coerceIn(range.lower, range.upper) else g } }
+                CameraLink.Snapshot(z, range?.lower, range?.upper, role.key, remoteZoomAllowed())
+            },
+            onZoom = { z -> applyRemoteZoom(z) }).also { it.start() }
+    }
+
+    /** Gimbal mode with auto zoom: the gimbal decides, the operator cannot zoom. */
+    private fun remoteZoomAllowed() = role != CamMode.GIMBAL || !autoZoomSwitch.isChecked
+
+    private fun applyRemoteZoom(z: Float) {
+        if (!remoteZoomAllowed()) return
+        zoom.home = z
+        if (role == CamMode.FIXED) prefs.edit().putFloat("fixedZoom", z).apply()
+        zoom.reset()   // glides to the new zoom (0.02 per 20 ms)
+        zoomText = "zoom %.2fx (remote)".format(z)
+        refreshInfo()
+    }
+
     private fun setStreamUi(on: Boolean, text: String) {
         btnStream.text = if (on) "Stop stream" else "Start stream"
+        if (!on) { link?.stop(); link = null }
         resolution.isEnabled = !on
         streamStatus.text = text
         liveBadge.visibility = if (on && text.contains("live")) View.VISIBLE else View.GONE
@@ -763,6 +793,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     // ---------------------------------------------------------------- lifecycle
 
     override fun onDestroy() {
+        link?.stop()
         zoom.release()
         if (tracking) gimbal.send(Protocol.tracking(false))
         gimbal.disconnect()
