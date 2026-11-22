@@ -269,6 +269,53 @@
                 android:text="Start tracking" />
 
             <TextView
+                android:id="@+id/aimLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Aim (hold)"
+                android:textColor="#BBBBBB"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <Button
+                    android:id="@+id/btnLeft"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:enabled="false"
+                    android:text="◀"
+                    android:textSize="18sp" />
+                <Button
+                    android:id="@+id/btnUp"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:enabled="false"
+                    android:text="▲"
+                    android:textSize="18sp" />
+                <Button
+                    android:id="@+id/btnDown"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:enabled="false"
+                    android:text="▼"
+                    android:textSize="18sp" />
+                <Button
+                    android:id="@+id/btnRight"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:enabled="false"
+                    android:text="▶"
+                    android:textSize="18sp" />
+            </LinearLayout>
+
+            <TextView
                 android:id="@+id/gimbalStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

@@ -35,6 +35,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private val maxSpan = 1000   // "speed / acceleration"
     private val maxYaw = 122     // pan range in degrees
 
+    companion object {
+        const val AXIS_YAW = 0
+        const val AXIS_PITCH = 1
+        const val AIM_SPEED = 200   // remote: 100 slow / 400 fast
+    }
+
     private lateinit var preview: SurfaceView
     private lateinit var url: EditText
     private lateinit var protocol: RadioGroup
@@ -63,6 +69,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private var gimbalState = GimbalBle.State.IDLE
     private var tracking = false
     private var status = ""   // last gimbal status line (version, battery …)
+
+    private lateinit var aimButtons: List<Button>
+    private lateinit var aimLabel: TextView
+    private val tilt = TiltHold()
+    private var pitchNow: Float? = null
+    private val aimHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private val selectedMode get() = Modes.all[mode.selectedItemPosition]
@@ -119,6 +131,23 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         btnStream.setOnClickListener { toggleStream() }
         btnGimbal.setOnClickListener { toggleGimbal() }
         btnTrack.setOnClickListener { toggleTracking() }
+        aimLabel = findViewById(R.id.aimLabel)
+        tilt.target = prefs.getFloat("tilt", Float.NaN).takeUnless { it.isNaN() }
+        aimLabel.setOnClickListener {
+            if (tilt.target != null) {
+                tilt.target = null
+                prefs.edit().remove("tilt").apply()
+                toast("Saved tilt cleared: the gimbal's default tilt is used")
+                updateAimLabel()
+            }
+        }
+        updateAimLabel()
+        aimButtons = listOf(
+            holdToMove(R.id.btnLeft, AXIS_YAW, -AIM_SPEED),
+            holdToMove(R.id.btnRight, AXIS_YAW, AIM_SPEED),
+            holdToMove(R.id.btnUp, AXIS_PITCH, -AIM_SPEED),   // negative pitch = up (remote code)
+            holdToMove(R.id.btnDown, AXIS_PITCH, AIM_SPEED),
+        )
 
         preview.holder.addCallback(this)
         requestPermissionsIfNeeded()
@@ -390,6 +419,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
                 gimbalStatus.text = "Gimbal: connected ($detail)"
                 btnGimbal.text = "Disconnect gimbal"
                 btnTrack.isEnabled = true
+                setAimEnabled(true)
             }
             GimbalBle.State.SCANNING, GimbalBle.State.CONNECTING -> {
                 gimbalStatus.text = "Gimbal: $detail"
@@ -402,11 +432,65 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
                 btnGimbal.text = "Connect gimbal"
                 btnTrack.isEnabled = false
                 btnTrack.text = "Start tracking"
+                setAimEnabled(false)
                 aiText = ""
                 zoom.reset()
                 refreshInfo()
             }
         }
+    }
+
+    /**
+     * Manual aim like the XbotGo remote: motor command repeated every 100 ms while held
+     * (the gimbal stops by itself ~250 ms after the last one), explicit stop on release.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun holdToMove(id: Int, axis: Int, speed: Int): Button {
+        val b = findViewById<Button>(id)
+        val tick = object : Runnable {
+            override fun run() {
+                gimbal.send(Protocol.motor(axis, speed))
+                aimHandler.postDelayed(this, 100)
+            }
+        }
+        b.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    if (!v.isEnabled) return@setOnTouchListener false
+                    v.isPressed = true
+                    tilt.cancel()
+                    aimHandler.removeCallbacksAndMessages(null)
+                    tick.run()
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    aimHandler.removeCallbacksAndMessages(null)
+                    gimbal.send(Protocol.motor(axis, 0))
+                    // Tilt chosen during tracking is remembered and restored after each start
+                    // (the 11v11 profile always drives to its own ~12° down first).
+                    if (axis == AXIS_PITCH && tracking) aimHandler.postDelayed({ saveTilt() }, 700)
+                }
+            }
+            true
+        }
+        return b
+    }
+
+    private fun saveTilt() {
+        val p = pitchNow ?: return
+        tilt.target = p
+        prefs.edit().putFloat("tilt", p).apply()
+        updateAimLabel()
+    }
+
+    private fun updateAimLabel() {
+        aimLabel.text = tilt.target?.let { "Aim (hold) · saved tilt ${TiltHold.describe(it)} — tap to clear" }
+            ?: "Aim (hold) · tilt set while tracking is remembered"
+    }
+
+    private fun setAimEnabled(on: Boolean) {
+        if (!on) aimHandler.removeCallbacksAndMessages(null)
+        aimButtons.forEach { it.isEnabled = on }
     }
 
     private fun refreshInfo() {
@@ -427,12 +511,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         }
     }
 
-    private val textRe = Regex("""SZ(\d+) Yaw(-?[\d.]+) Pit(-?[\d.]+)""")
 
     override fun onPacket(p: Protocol.Packet) {
         when (p.cmd) {
             Protocol.RX_TRACK_STATE -> if (p.payload.size >= 2) {
+                val wasTracking = tracking
                 tracking = p.payload[1].toInt() == 1
+                if (tracking && !wasTracking) tilt.arm()
+                if (!tracking) { tilt.cancel(); pitchNow = null }
                 val modeId = p.payload[0].toInt() and 0xFF
                 btnTrack.text = if (tracking) "Stop tracking" else "Start tracking"
                 gimbalStatus.text = "Gimbal: ${if (tracking) "TRACKING" else "ready"} · mode #$modeId $status"
@@ -440,9 +526,16 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             }
             Protocol.RX_DEBUG_TEXT -> {
                 val t = String(p.payload, Charsets.US_ASCII)
-                textRe.find(t)?.let { m ->
-                    aiText = "AI: ${m.groupValues[1]} targets · yaw ${m.groupValues[2]}° · pitch ${m.groupValues[3]}°"
-                } ?: run { if (t.contains("SDK")) aiText = t.lineSequence().firstOrNull() ?: "" }
+                android.util.Log.d("ChameleonGimbal", t.replace('\n', '|'))
+                val pitch = TiltHold.parsePitch(t)
+                if (pitch != null) {
+                    pitchNow = pitch
+                    val n = TiltHold.parseTargets(t) ?: 0
+                    aiText = "AI: $n targets · tilt ${TiltHold.describe(pitch)}" + if (tilt.active) " → ${TiltHold.describe(tilt.target!!)}" else ""
+                    tilt.onPitch(pitch)?.let { gimbal.send(Protocol.motor(AXIS_PITCH, it)) }
+                } else if (t.contains("SDK")) {
+                    aiText = t.lineSequence().firstOrNull() ?: ""
+                }
                 refreshInfo()
             }
             Protocol.RX_ZOOM -> if (p.payload.size >= 4) {
