@@ -11,8 +11,8 @@ android {
         applicationId = "de.xbg.chameleonstream"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.10.1"
+        versionCode = 21
+        versionName = "0.10.2"
     }
 
     buildTypes {
