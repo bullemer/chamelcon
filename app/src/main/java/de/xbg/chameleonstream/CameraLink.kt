@@ -33,29 +33,37 @@ class CameraLink(
     private val snapshot: () -> Snapshot,
     /** Runs on the main thread when the operator asked for a zoom. */
     private val onZoom: (Float) -> Unit,
-    /** Runs on the main thread when the tally changes; "" = not in the picture or unknown. */
-    private val onTally: (String) -> Unit = {},
-    /** Runs on the main thread when the dashboard's settings for this camera are new or changed. */
-    private val onConfig: (RemoteConfig) -> Unit = {},
+    /** One dashboard reply on the main thread. Null tally means contact is unconfirmed. */
+    private val onDashboard: (String?, RemoteConfig?) -> Unit,
+    private val onAction: (String) -> String?,
     /** Runs on the main thread once the server has taken settings changed in the app. */
     private val onSettingsDelivered: (String) -> Unit = {},
 ) {
     /** settings: JSON of mode/resolution/bitrate/latency changed in the app, or null (nothing new). */
     data class Snapshot(val zoom: Float?, val zoomMin: Float?, val zoomMax: Float?, val mode: String, val remoteZoom: Boolean,
-                        val settings: String? = null)
+                        val settings: String? = null, val control: ControlState? = null)
+
+    data class ControlState(val stream: String, val gimbal: String, val tracking: Boolean, val gimbalError: String?)
+
+    private val session = java.util.UUID.randomUUID().toString()
+    // Both fields are written and reported on the main thread.
+    private var lastAction = ""
+    private var actionError: String? = null
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
     private var thread: Thread? = null
+    @Volatile private var connection: HttpURLConnection? = null
     private var knownSeq: Int? = null   // null until the first answer: old requests are not applied
     private var knownTally: String? = null
     private var knownConfigKey: String? = null
+    private var legacyStandby = false
 
     @Volatile var lastError: String? = null
         private set
 
     fun start() {
-        if (running) return
+        if (thread != null) return  // each target gets its own single-use link
         running = true
         thread = Thread({ loop() }, "camera-link").also { it.isDaemon = true; it.start() }
     }
@@ -63,38 +71,64 @@ class CameraLink(
     fun stop() {
         running = false
         thread?.interrupt()
-        thread = null
-        if (knownTally != null) { knownTally = null; main.post { onTally("") } }
+        // Closing an Android socket can block. Invalidate callbacks immediately and
+        // perform the network teardown off the activity thread.
+        connection?.let { conn -> Thread({ conn.disconnect() }, "camera-link-close").start() }
     }
 
     private fun loop() {
         while (running) {
             try {
                 val body = report()
+                val sentAt = android.os.SystemClock.elapsedRealtime()
                 val answer = post(body)
                 lastError = null
-                body.optJSONObject("settings")?.let { sent -> main.post { onSettingsDelivered(sent.toString()) } }
+                // Older dashboards only supported active streams. Preserve that behavior
+                // during a rolling upgrade, including the first config after Start.
+                val idleOnOldServer = body.optString("stream") == "stopped" && !answer.optBoolean("supports_actions")
+                val delivered = body.optJSONObject("settings")?.toString()
                 val seq = answer.optInt("zoom_seq", 0)
-                val zoom = if (answer.isNull("zoom")) null else answer.optDouble("zoom").toFloat()
-                if (knownSeq != null && seq != knownSeq && zoom != null) main.post { onZoom(zoom) }
+                val zoom = if (knownSeq != null && seq != knownSeq && !answer.isNull("zoom"))
+                    answer.optDouble("zoom").toFloat() else null
                 knownSeq = seq
-                val cfg = answer.optJSONObject("config")
                 val key = answer.optString("config_key", "")
-                if (cfg != null && key.isNotEmpty() && key != knownConfigKey) {
-                    knownConfigKey = key
-                    RemoteConfig.parse(cfg)?.let { c -> main.post { if (running) onConfig(c) } }
-                }
-                if (answer.has("tally")) {
-                    val tally = answer.optString("tally", "")
-                    if (tally != knownTally) { knownTally = tally; main.post { if (running) onTally(tally) } }
+                val config = if (!idleOnOldServer && key.isNotEmpty() && (key != knownConfigKey || legacyStandby))
+                    answer.optJSONObject("config")?.let(RemoteConfig::parse) else null
+                if (config != null || idleOnOldServer) knownConfigKey = key
+                val tally = answer.optString("tally").takeIf { answer.has("tally") && !answer.isNull("tally") }
+                val changed = tally != knownTally || config != null || (legacyStandby && !idleOnOldServer)
+                legacyStandby = idleOnOldServer
+                knownTally = tally
+                main.post {
+                    if (!running) return@post
+                    delivered?.let(onSettingsDelivered)
+                    if (zoom != null && !idleOnOldServer) onZoom(zoom)
+                    if (changed && !idleOnOldServer) onDashboard(tally, config)
+                    val action = answer.optJSONObject("action")
+                    val id = action?.optString("id").orEmpty()
+                    if (running && id.isNotEmpty() && id != lastAction) {
+                        lastAction = id
+                        val age = android.os.SystemClock.elapsedRealtime() - sentAt
+                        actionError = if (age >= action!!.optLong("valid_ms", 0)) "Command expired before delivery"
+                        else try {
+                            onAction(action.optString("name"))
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Dashboard command failed", e)
+                            "Phone could not execute the command"
+                        }
+                    }
                 }
             } catch (e: InterruptedException) {
                 return
             } catch (e: Exception) {
+                if (!running) return
                 lastError = e.message ?: e.javaClass.simpleName
                 Log.w(TAG, "report to $host failed: $lastError")
                 // No contact: the tally is unknown, do not keep showing ON AIR.
-                if (knownTally != null && knownTally != "") { knownTally = null; main.post { onTally("") } }
+                if (knownTally != null) {
+                    knownTally = null
+                    main.post { if (running) onDashboard(null, null) }
+                }
                 try { Thread.sleep(RETRY_MS) } catch (ie: InterruptedException) { return }
             }
         }
@@ -103,7 +137,9 @@ class CameraLink(
     private fun post(body: JSONObject): JSONObject {
         val h = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
         val conn = URL("http://$h:$PORT/api/camera-report/$camera").openConnection() as HttpURLConnection
+        connection = conn
         try {
+            if (!running) throw InterruptedException()
             conn.requestMethod = "POST"
             conn.connectTimeout = 5000
             conn.readTimeout = 40_000          // server holds up to ~28 s
@@ -116,6 +152,7 @@ class CameraLink(
             if (code !in 200..299) throw IllegalStateException("HTTP $code ${text.take(120)}")
             return JSONObject(text)
         } finally {
+            connection = null
             conn.disconnect()
         }
     }
@@ -142,8 +179,19 @@ class CameraLink(
         // Camera values live on the main thread.
         var snap: Snapshot? = null
         val latch = CountDownLatch(1)
-        main.post { try { snap = snapshot() } finally { latch.countDown() } }
-        latch.await(2, TimeUnit.SECONDS)
+        main.post {
+            try {
+                if (running) {
+                    snap = snapshot()
+                    snap?.control?.let {
+                        o.put("control_session", session).put("stream", it.stream)
+                            .put("gimbal", it.gimbal).put("tracking", it.tracking).put("gimbal_error", it.gimbalError)
+                        o.put("action_ack", lastAction).put("action_error", actionError)
+                    }
+                }
+            } finally { latch.countDown() }
+        }
+        if (!latch.await(2, TimeUnit.SECONDS)) throw IllegalStateException("Camera state unavailable")
         snap?.let { s ->
             s.zoom?.let { o.put("zoom", it.toDouble()) }
             s.zoomMin?.let { o.put("zoom_min", it.toDouble()) }
@@ -154,7 +202,7 @@ class CameraLink(
         }
         o.put("app", "chameleon-stream " + appVersion())
         // Long poll only once we know the current request number (first call answers at once).
-        knownSeq?.let { o.put("wait", true); o.put("zoom_seq", it) }
+        knownSeq?.let { o.put("wait", !legacyStandby || o.optString("stream") == "stopped"); o.put("zoom_seq", it) }
         knownTally?.let { o.put("tally", it) }
         knownConfigKey?.let { o.put("config_key", it) }
         return o
@@ -188,3 +236,6 @@ data class RemoteConfig(val mode: CamMode, val width: Int, val height: Int, val 
         }
     }
 }
+
+/** Only these server states explicitly confirm that the camera can be interrupted. */
+internal fun dashboardRestartAllowed(tally: String?) = tally == "" || tally == "selected"

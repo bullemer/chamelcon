@@ -430,9 +430,15 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:checked="true"
-                    android:text="Take mode, resolution, bitrate and latency from the dashboard"
+                    android:text="@string/follow_dashboard"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/saveSrt"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/save_srt" />
 
             </LinearLayout>
             <LinearLayout

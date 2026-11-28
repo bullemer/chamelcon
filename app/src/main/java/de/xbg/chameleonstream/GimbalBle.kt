@@ -15,7 +15,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import java.util.ArrayDeque
+import android.bluetooth.BluetoothStatusCodes
 import java.util.UUID
 
 /**
@@ -45,21 +45,26 @@ class GimbalBle(private val ctx: Context, private val listener: Listener) {
     private val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
-    private val queue = ArrayDeque<ByteArray>()
-    private var writing = false
+    private var writes = GimbalWrites()
+    private var reconnectAfterClose = false
+    private val retryWrite = Runnable { pump() }
     private val parser = Protocol.Parser()
     private var scanning = false
     var deviceName: String = ""
         private set
 
-    val isReady get() = writeChar != null
+    val isReady get() = writeChar != null && !writes.closing
 
     fun connect() {
         if (adapter == null || !adapter.isEnabled) {
             listener.onState(State.DISCONNECTED, "Bluetooth is off")
             return
         }
-        disconnect()
+        if (writes.closing) {
+            reconnectAfterClose = true
+            return
+        }
+        closeNow()
         listener.onState(State.SCANNING, "searching $NAME_PREFIX…")
         scanning = true
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
@@ -100,65 +105,99 @@ class GimbalBle(private val ctx: Context, private val listener: Listener) {
     }
 
     fun disconnect() {
+        reconnectAfterClose = false
+        if (writes.closing) return
+        if (writeChar == null) {
+            closeNow()
+            return
+        }
+        writes.stopAfterCurrent()
+        main.postDelayed({ finishDisconnect() }, 1200)
+        pump()
+    }
+
+    private fun finishDisconnect() {
+        val reconnect = reconnectAfterClose
+        closeNow()
+        if (reconnect) connect()
+    }
+
+    private fun closeNow() {
         stopScan()
         main.removeCallbacksAndMessages(null)
-        queue.clear()
-        writing = false
+        writes = GimbalWrites()
+        retryPending = false
         writeChar = null
         gatt?.let { it.disconnect(); it.close() }
         gatt = null
+        reconnectAfterClose = false
     }
 
+    /** Called by the activity and its main-thread handlers. */
     fun send(frame: ByteArray) {
-        main.post {
-            if (writeChar == null) return@post
-            queue.add(frame)
-            pump()
-        }
+        if (!isReady) return
+        writes.add(frame)
+        if (!retryPending) pump()
     }
+
+    private var retryPending = false
 
     private fun pump() {
-        if (writing) return
         val g = gatt ?: return
         val c = writeChar ?: return
-        val next = queue.poll() ?: return
-        writing = true
-        val ok = if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(c, next, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == BluetoothGatt.GATT_SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-            @Suppress("DEPRECATION")
-            c.value = next
-            @Suppress("DEPRECATION")
-            g.writeCharacteristic(c)
+        retryPending = false
+        when (writes.pump { frame ->
+            if (Build.VERSION.SDK_INT >= 33) {
+                when (g.writeCharacteristic(c, frame, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)) {
+                    BluetoothStatusCodes.SUCCESS -> GimbalWrites.Result.ACCEPTED
+                    BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY -> GimbalWrites.Result.BUSY
+                    else -> GimbalWrites.Result.FAILED
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                @Suppress("DEPRECATION")
+                c.value = frame
+                @Suppress("DEPRECATION")
+                if (g.writeCharacteristic(c)) GimbalWrites.Result.ACCEPTED else GimbalWrites.Result.BUSY
+            }
+        }) {
+            GimbalWrites.Action.WAIT -> Unit
+            GimbalWrites.Action.CLOSE -> finishDisconnect()
+            GimbalWrites.Action.RETRY -> {
+                retryPending = true
+                main.removeCallbacks(retryWrite)
+                main.postDelayed(retryWrite, 30)
+            }
+            GimbalWrites.Action.FAILED -> writeFailed()
         }
-        if (!ok) {
-            writing = false
-            main.postDelayed({ pump() }, 30)
-        }
+    }
+
+    private fun writeFailed() {
+        listener.onState(State.DISCONNECTED, "Bluetooth write failed")
+        finishDisconnect()
     }
 
     private val gattCb = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             main.post {
+                if (g !== gatt) return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     g.requestMtu(247)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    writeChar = null
-                    g.close()
-                    if (gatt == g) gatt = null
                     listener.onState(State.DISCONNECTED, "disconnected (status $status)")
+                    finishDisconnect()
                 }
             }
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            main.post { g.discoverServices() }
+            main.post { if (g === gatt) g.discoverServices() }
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             main.post {
+                if (g !== gatt) return@post
                 val svc = g.getService(SERVICE)
                 val w = svc?.getCharacteristic(WRITE)
                 val n = svc?.getCharacteristic(NOTIFY)
@@ -188,7 +227,7 @@ class GimbalBle(private val ctx: Context, private val listener: Listener) {
         private var pendingWrite: BluetoothGattCharacteristic? = null
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            main.post { pendingWrite?.let { becomeReady(it) } }
+            main.post { if (g === gatt) pendingWrite?.let { becomeReady(it) } }
         }
 
         private fun becomeReady(w: BluetoothGattCharacteristic) {
@@ -197,22 +236,26 @@ class GimbalBle(private val ctx: Context, private val listener: Listener) {
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
-            main.post { writing = false; pump() }
+            main.post {
+                if (g !== gatt) return@post
+                if (writes.completed(status == BluetoothGatt.GATT_SUCCESS) == GimbalWrites.Action.FAILED) writeFailed()
+                else pump()
+            }
         }
 
         @Deprecated("pre-33 callback")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             @Suppress("DEPRECATION")
-            handle(c.value ?: return)
+            handle(g, c.value ?: return)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
-            handle(value)
+            handle(g, value)
         }
 
-        private fun handle(value: ByteArray) {
+        private fun handle(g: BluetoothGatt, value: ByteArray) {
             val copy = value.copyOf()
-            main.post { parser.feed(copy).forEach { listener.onPacket(it) } }
+            main.post { if (g === gatt && isReady) parser.feed(copy).forEach { listener.onPacket(it) } }
         }
     }
 }

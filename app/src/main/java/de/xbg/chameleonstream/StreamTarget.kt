@@ -52,18 +52,41 @@ object StreamTarget {
         }
     }
 
+    /** Parse the shared address field and imported links without guessing a mistyped port. */
+    fun address(text: String): Pair<String, Int> {
+        val authority = text.trim()
+        require(authority.isNotEmpty()) { "Enter the laptop address" }
+        var host = authority
+        var portText: String? = null
+        if (authority.startsWith("[")) {
+            val end = authority.indexOf(']')
+            require(end > 1) { "Invalid bracketed IPv6 address" }
+            host = authority.substring(1, end)
+            val rest = authority.substring(end + 1)
+            require(rest.isEmpty() || rest.startsWith(':')) { "Use [IPv6]:port" }
+            if (rest.isNotEmpty()) portText = rest.substring(1)
+        } else if (authority.count { it == ':' } == 1) {
+            host = authority.substringBefore(':')
+            portText = authority.substringAfter(':')
+        }
+        require(host.isNotEmpty() && host.none { it.isWhitespace() || it in "/?#&@[]" }) { "Invalid laptop address" }
+        if (host.contains(':') || authority.startsWith("[")) {
+            require(runCatching { java.net.URI("srt://[$host]").host }.getOrNull() != null) { "Invalid IPv6 address" }
+        }
+        val port = if (portText == null) SRT_PORT else {
+            require(portText.matches(Regex("[0-9]+"))) { "Port must be 1-65535" }
+            requireNotNull(portText.toIntOrNull()?.takeIf { it in 1..65535 }) { "Port must be 1-65535" }
+        }
+        return host to port
+    }
+
     /** Parses an srt:// link (e.g. copied from broadcast-control) into settings; null if it isn't one. */
     fun parseSrt(link: String): Srt? {
         val s = link.trim()
         if (!s.startsWith("srt://", ignoreCase = true)) return null
         val rest = s.substring(6)
         val hostPort = rest.substringBefore('?').substringBefore('/')
-        val (host, port) = if (hostPort.startsWith("[")) {
-            hostPort.substringAfter('[').substringBefore(']') to hostPort.substringAfter("]:", "").toIntOrNull()
-        } else {
-            hostPort.substringBefore(':') to hostPort.substringAfter(':', "").toIntOrNull()
-        }
-        if (host.isEmpty()) return null
+        val (host, port) = address(hostPort)
         val q = query(s)
         val sid = q["streamid"] ?: rest.substringBefore('?').substringAfter('/', "").takeIf { it.isNotEmpty() }
         // "publish:cam3" or "publish:cam3:camera:secret" (MediaMTX syntax); "#!::r=cam3,m=publish" not handled.
@@ -72,7 +95,7 @@ object StreamTarget {
         val password = if (parts.size >= 4 && parts[0] == "publish") parts.subList(3, parts.size).joinToString(":") else ""
         return Srt(
             host = host,
-            port = port ?: SRT_PORT,
+            port = port,
             camera = camera,
             latencyMs = q["latency"]?.toLongOrNull()?.let(::latencyToMs) ?: DEFAULT_LATENCY_MS,
             passphrase = q["passphrase"] ?: "",

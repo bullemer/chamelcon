@@ -48,4 +48,22 @@ class StreamTargetTest {
         assertNotNull(StreamTarget.Srt("h/x").validate())
         assertNull(StreamTarget.Srt("h").validate())
     }
+
+    @Test fun invalidExplicitPortsNeverFallBack() {
+        for (host in listOf("laptop", "[2001:db8::2]")) {
+            for (port in listOf("", "typo", "-1", "+300", "0", "65536", "9999999999999999")) {
+                org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                    StreamTarget.normalize("srt://$host:$port?streamid=publish:cam2")
+                }
+            }
+        }
+    }
+
+    @Test fun ipv6AddressAndCustomPortSurviveImport() {
+        val link = "srt://[2001:db8::2]:9100?streamid=publish:cam5&latency=300"
+        assertEquals(link, StreamTarget.normalize(link))
+        assertEquals("2001:db8::2" to 9100, StreamTarget.address("[2001:db8::2]:9100"))
+        assertEquals("2001:db8::2" to 8890, StreamTarget.address("2001:db8::2"))
+        assertEquals("host" to 8890, StreamTarget.address("host"))
+    }
 }

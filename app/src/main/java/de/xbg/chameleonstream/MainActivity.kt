@@ -23,6 +23,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.content.ContextCompat
 import com.pedro.common.ConnectChecker
 import com.pedro.encoder.input.sources.video.Camera2Source
@@ -72,16 +73,19 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private var stream: GenericStream? = null
     private var link: CameraLink? = null
+    private var linkedTarget: StreamTarget.Srt? = null
+    private var foreground = false
 
     // The user's Start/Stop decides; connection problems never end the stream on their own.
     private var wantStream = false
     private var currentTarget = ""
     private var attempts = 0
-    private var tally = ""
+    private var tally: String? = null
     private val retryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var tallyFrame: View
     private lateinit var tallyBadge: TextView
     private lateinit var gimbal: GimbalBle
+    private var gimbalError: String? = null
     private var gimbalState = GimbalBle.State.IDLE
     private var tracking = false
     private var status = ""   // last gimbal status line (version, battery …)
@@ -161,6 +165,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         followDashboard.setOnCheckedChangeListener { _, on ->
             prefs.edit().putBoolean("followDashboard", on).apply()
             if (!on) pendingConfig = null
+            refreshLink(force = true)
         }
         btnSwitchCam = findViewById(R.id.btnSwitchCam)
         stabilize = findViewById(R.id.stabilize)
@@ -181,6 +186,24 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
         url.setText(prefs.getString("url", ""))
         setupSrtFields()
+        findViewById<Button>(R.id.saveSrt).setOnClickListener {
+            try {
+                val settings = srtSettings()
+                val error = settings.validate()
+                if (error == null) {
+                    saveSrtFields()
+                    refreshLink()
+                    toast("SRT settings saved for ${settings.camera}")
+                } else toast(error)
+            } catch (e: IllegalArgumentException) { toast(e.message ?: "Invalid SRT address") }
+        }
+        listOf(srtHost, srtPassword, srtPassphrase, srtLatency).forEach { field ->
+            field.doAfterTextChanged { refreshLink() }
+        }
+        srtCamera.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = refreshLink()
+            override fun onNothingSelected(p: AdapterView<*>?) = refreshLink()
+        }
         mode.adapter = ArrayAdapter(this, R.layout.spinner_item, Modes.all.map { "${it.label}  (#${it.id})" }).also {
             it.setDropDownViewResource(R.layout.spinner_dropdown_item)
         }
@@ -248,6 +271,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         if (hasAll()) {
             setupStream()
             if (preview.holder.surface.isValid) startPreview()
+            refreshLink()
         } else {
             toast("Camera, microphone and Bluetooth permissions are required")
         }
@@ -315,7 +339,6 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         role = m
         prefs.edit().putString("camMode", m.key).apply()
         if (m != CamMode.GIMBAL && gimbalState != GimbalBle.State.IDLE && gimbalState != GimbalBle.State.DISCONNECTED) {
-            if (tracking) gimbal.send(Protocol.tracking(false))
             gimbal.disconnect()
             onState(GimbalBle.State.DISCONNECTED, "off (${m.key} mode)")
         }
@@ -327,6 +350,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         val cam = stream?.videoSource as? Camera2Source
         if (m != CamMode.REPORTER && cam != null && cam.getCameraFacing() == CameraHelper.Facing.FRONT) cam.switchCamera()
         if (q != quality) reconfigureVideo(q, hevc) else applyCameraMode()
+        refreshLink()
     }
 
     /**
@@ -471,6 +495,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     override fun onStop() {
         super.onStop()
+        foreground = false
+        refreshLink()
         wasStopped = true
     }
 
@@ -483,6 +509,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     override fun onStart() {
         super.onStart()
+        foreground = true
+        refreshLink()
         if (wasStopped) {
             wasStopped = false
             if (cameraNeedsRecovery()) recoverCamera()
@@ -510,7 +538,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             stopStreaming("Stream: stopped")
             return
         }
-        val target = streamTarget() ?: return
+        val target = try { streamTarget() } catch (ex: IllegalArgumentException) {
+            toast(ex.message ?: "Invalid stream address")
+            return
+        } ?: return
         saveSrtFields()
         startPreview()
         wantStream = true
@@ -527,7 +558,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         setStreamUi(true, "Stream: connecting to ${target.substringBefore('?')}…")
         // Keeps camera, microphone and network alive in the background and with the screen off.
         StreamService.show(this, "Connecting to ${shortTarget()}…")
-        startLink(target)
+        refreshLink()
     }
 
     private fun configureClient(s: GenericStream) {
@@ -588,7 +619,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         ?: currentTarget.substringBefore('?')
 
     /** Tally from broadcast-control: frame + badge, short vibration when going on air. */
-    private fun showTally(t: String) {
+    private fun showTally(t: String?) {
         val before = tally
         tally = t
         val (color, label) = when (t) {
@@ -613,7 +644,6 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         val onAir = t == "live" || t == "secondary"
         if (onAir && before != "live" && before != "secondary") vibrate()
         if (wantStream) StreamService.show(this, (if (label.isNotEmpty()) "$label · " else "") + "streaming ${shortTarget()}")
-        if (!onAir && pendingConfig != null) applyPendingConfig()
     }
 
     private fun vibrate() {
@@ -651,20 +681,25 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         srtPassword.setText(prefs.getString("srtPassword", ""))
         protocol.check(if (prefs.getString("protocol", "srt") == "srt") R.id.protoSrt else R.id.protoUrl)
         showProtocol()
-        protocol.setOnCheckedChangeListener { _, _ -> showProtocol() }
+        protocol.setOnCheckedChangeListener { _, _ -> showProtocol(); refreshLink() }
         // Pasting a full srt:// link (e.g. "Copy link" in broadcast-control) fills all SRT fields.
         srtHost.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(e: Editable?) {
-                val parsed = StreamTarget.parseSrt(e?.toString() ?: "") ?: return
+                srtHost.error = null
+                val parsed = try { StreamTarget.parseSrt(e?.toString() ?: "") } catch (ex: IllegalArgumentException) {
+                    srtHost.error = ex.message
+                    return
+                } ?: return
                 fillSrt(parsed)
             }
         })
     }
 
     private fun fillSrt(t: StreamTarget.Srt) {
-        val host = if (t.port == StreamTarget.SRT_PORT) t.host else "${t.host}:${t.port}"
+        val address = if (t.host.contains(':')) "[${t.host}]" else t.host
+        val host = if (t.port == StreamTarget.SRT_PORT) address else "$address:${t.port}"
         srtHost.setText(host)
         StreamTarget.cameras.indexOf(t.camera).takeIf { it >= 0 }?.let { srtCamera.setSelection(it) }
         srtLatency.setText(t.latencyMs.toString())
@@ -680,10 +715,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun srtSettings(): StreamTarget.Srt {
         val hostText = srtHost.text.toString().trim()
-        // "host:port" allowed (not for bare IPv6 addresses, which contain several colons).
-        val (host, port) = if (hostText.count { it == ':' } == 1) {
-            hostText.substringBefore(':') to (hostText.substringAfter(':').toIntOrNull() ?: -1)
-        } else hostText.removeSurrounding("[", "]") to StreamTarget.SRT_PORT
+        val (host, port) = StreamTarget.address(hostText)
         return StreamTarget.Srt(
             host = host,
             port = port,
@@ -725,22 +757,56 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             .apply()
     }
 
-    /** Status + remote zoom link to broadcast-control; only for SRT targets (the laptop's address). */
-    private fun startLink(target: String) {
+    private fun validSrtFields() = if (useSrt) runCatching { srtSettings() }.getOrNull()
+        ?.takeIf { it.validate() == null } else null
+
+    private fun savedModeTarget() = validSrtFields()?.takeIf {
+        srtHost.text.toString().trim() == prefs.getString("srtHost", "")
+            && it.camera == prefs.getString("srtCamera_${role.key}", prefs.getString("srtCamera", role.defaultSlot))
+            && it.cameraPassword == prefs.getString("srtPassword", "") && it.passphrase == prefs.getString("srtPassphrase", "")
+            && it.latencyMs == prefs.getInt("srtLatency", StreamTarget.DEFAULT_LATENCY_MS)
+    }
+
+    private fun controlEnabled() = role == CamMode.GIMBAL && followDashboard.isChecked && useSrt &&
+        hasAll() && (wantStream || foreground)
+
+    private fun linkTarget(): StreamTarget.Srt? = when {
+        wantStream -> StreamTarget.parseSrt(currentTarget)
+        controlEnabled() -> savedModeTarget()
+        else -> null
+    }
+
+    private fun refreshLink(force: Boolean = false) {
+        val t = linkTarget()
+        if (!force && t == linkedTarget) return
+        linkedTarget = t
         link?.stop()
-        val t = StreamTarget.parseSrt(target) ?: return
+        link = null
+        pendingConfig = null
+        if (tally != null) showTally(null)
+        if (t == null) return
         link = CameraLink(this, t.host, t.camera, t.cameraPassword,
             snapshot = {
                 val cam = (stream?.videoSource as? Camera2Source)?.takeIf { it.isRunning() }
                 val range = try { cam?.getZoomRange() } catch (e: Exception) { null }
                 // While gliding report where the zoom is going, not where it happens to be.
                 val z = cam?.let { (zoom.goal ?: it.getZoom()).let { g -> if (range != null) g.coerceIn(range.lower, range.upper) else g } }
-                CameraLink.Snapshot(z, range?.lower, range?.upper, role.key, remoteZoomAllowed(), changedSettings())
+                CameraLink.Snapshot(z, range?.lower, range?.upper, role.key, remoteZoomAllowed(), changedSettings(),
+                    if (controlEnabled()) controlState() else null)
+            },
+            onAction = { action ->
+                if (controlEnabled() && linkTarget() == t) runDashboardAction(action)
+                else "Dashboard control is unavailable on this phone"
             },
             onSettingsDelivered = { sent -> prefs.edit().putString("syncedSettings", sent).apply() },
             onZoom = { z -> applyRemoteZoom(z) },
-            onTally = { t -> showTally(t) },
-            onConfig = { c -> if (followDashboard.isChecked) { pendingConfig = c; applyPendingConfig() } }).also { it.start() }
+            onDashboard = { currentTally, config ->
+                if (currentTally != tally) showTally(currentTally)
+                if (followDashboard.isChecked) {
+                    if (config != null) pendingConfig = config
+                    applyPendingConfig()
+                }
+            }).also { it.start() }
     }
 
     /**
@@ -774,8 +840,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             return
         }
         if (c == failedConfig) { pendingConfig = null; markSynced(); return }
-        if (tally == "live" || tally == "secondary") {
-            streamStatus.text = "Stream: live · dashboard settings follow when this camera is off air"
+        if (!dashboardRestartAllowed(tally)) {
+            streamStatus.text = "Stream: dashboard settings pending until this camera is confirmed off air"
             return
         }
         pendingConfig = null
@@ -792,6 +858,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         if (latencyChange) srtLatency.setText(c.latencyMs.toString())
         saveSrtFields()
         markSynced()
+        refreshLink()
         val gimbalHint = if (role == CamMode.GIMBAL && gimbalState != GimbalBle.State.READY) " — connect the gimbal" else ""
         toast("Dashboard settings: ${role.key} · ${quality.height}p · %.1f Mbit/s · ${c.latencyMs} ms$gimbalHint"
             .format(videoBitrate() / 1_000_000.0))
@@ -831,7 +898,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun setStreamUi(on: Boolean, text: String) {
         btnStream.text = if (on) "Stop stream" else "Start stream"
-        if (!on) { link?.stop(); link = null }
+        if (!on) refreshLink()
         resolution.isEnabled = !on
         streamStatus.text = text
         liveBadge.visibility = if (on && text.startsWith("Stream: live")) View.VISIBLE else View.GONE
@@ -839,6 +906,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     override fun onConnectionStarted(url: String) {}
     override fun onConnectionSuccess() = runOnUiThread {
+        if (!wantStream) return@runOnUiThread
         connected = true
         retryHandler.removeCallbacks(watchdog)
         attempts = 0
@@ -860,11 +928,43 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     // ---------------------------------------------------------------- gimbal
 
+    private fun controlState() = CameraLink.ControlState(
+        stream = if (!wantStream) "stopped" else if (connected) "live" else "connecting",
+        gimbal = when (gimbalState) {
+            GimbalBle.State.READY -> "ready"
+            GimbalBle.State.CONNECTING, GimbalBle.State.SCANNING -> "connecting"
+            else -> "disconnected"
+        },
+        tracking = tracking, gimbalError = gimbalError
+    )
+
+    private fun runDashboardAction(action: String): String? {
+        val state = controlState()
+        when (action) {
+            "start_stream" -> if (!wantStream) {
+                if (!foreground || !preview.holder.surface.isValid) return "Open the phone preview to start streaming"
+                toggleStream()
+                if (!wantStream) return "Check the phone’s stream settings"
+            }
+            "stop_stream" -> if (wantStream) stopStreaming("Stream: stopped from dashboard")
+            "connect_gimbal" -> if (state.gimbal == "disconnected") {
+                gimbal.connect()
+                if (controlState().gimbal == "disconnected") return gimbalStatus.text.toString()
+            }
+            "disconnect_gimbal" -> if (state.gimbal != "disconnected") toggleGimbal()
+            "start_tracking", "stop_tracking" -> {
+                if (!gimbal.isReady) return "Connect the gimbal first"
+                if (tracking != (action == "start_tracking")) toggleTracking()
+            }
+            else -> return "Unknown dashboard command"
+        }
+        return null
+    }
+
     private fun toggleGimbal() {
         if (!hasAll()) return requestPermissionsIfNeeded()
         if (gimbalState == GimbalBle.State.READY || gimbalState == GimbalBle.State.SCANNING ||
             gimbalState == GimbalBle.State.CONNECTING) {
-            if (tracking) gimbal.send(Protocol.tracking(false))
             gimbal.disconnect()
             onState(GimbalBle.State.DISCONNECTED, "disconnected")
         } else {
@@ -900,6 +1000,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     override fun onState(state: GimbalBle.State, detail: String) {
         gimbalState = state
+        gimbalError = detail.takeIf { state == GimbalBle.State.DISCONNECTED && it != "disconnected" }
         when (state) {
             GimbalBle.State.READY -> {
                 // Same handshake the XbotGo app performs on connect.
@@ -1088,13 +1189,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     // ---------------------------------------------------------------- lifecycle
 
     override fun onDestroy() {
+        foreground = false
         wantStream = false
         retryHandler.removeCallbacksAndMessages(null)
         StreamService.stop(this)
         link?.stop()
         netCallback?.let { (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(it) }
         zoom.release()
-        if (tracking) gimbal.send(Protocol.tracking(false))
         gimbal.disconnect()
         stream?.let {
             if (it.isStreaming) it.stopStream()
