@@ -1,4 +1,6 @@
-# Chameleon Stream (v0.1.0)
+# Chameleon Stream
+
+Unofficial, not affiliated with or endorsed by XbotGo.
 
 Minimal Android app: XbotGo **Chameleon** gimbal does its on-device sport tracking, the phone camera
 streams to a URL (rtmp://, rtsp://, srt://). Nothing else.
@@ -9,7 +11,7 @@ streams to a URL (rtmp://, rtsp://, srt://). Nothing else.
 
 For remote operation, select **Gimbal** and **SRT**, enter the laptop address and camera slot, tap **Save SRT settings** and enable **Follow dashboard settings**. In the updated Matchday Control Center, select the **Tracking (XbotGo, gimbal)** mount in **Cams**. Its camera card can start or stop the phone stream, connect or disconnect Bluetooth, and start or stop tracking. Keep the app open while waiting for a remote start. The card shows tracking feedback from the gimbal.
 
-Protocol: see `../NOTES.md` and `Protocol.kt` (frame AA 55 | len | cmd | payload | CRC-16/XMODEM).
+Protocol: see `Protocol.kt` (frame AA 55 | len | cmd | payload | CRC-16/XMODEM).
 Tracking start = `p <modeId>`, `r maxSpan=1000,0,maxYaw=122,0`, `o 01`; stop = `o 00`.
 Video: 1920×1080, 30 fps, 6 Mbit/s H.264 + AAC 128 kbit/s (RootEncoder 2.8.2).
 
