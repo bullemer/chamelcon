@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 108 108">
+  <!-- Same artwork as the adaptive launcher icon (res/drawable/ic_launcher_*.xml) -->
+  <clipPath id="r"><rect width="108" height="108" rx="24"/></clipPath>
+  <g clip-path="url(#r)">
+    <path fill="#1E8A45" d="M0,0h108v108h-108z"/>
+    <path fill="#23994D" d="M0,0h18v108h-18zM36,0h18v108h-18zM72,0h18v108h-18z"/>
+    <path fill="none" stroke="#FFFFFF" stroke-opacity="0.25" stroke-width="1.5" d="M54,0V108M54,36a18,18 0,1 1,0 36a18,18 0,1 1,0 -36"/>
+    <path fill="#FFFFFF" d="M48,56h7v17h-7z"/>
+    <path fill="#FFFFFF" d="M41,72h21a2.5,2.5 0,0 1,0 5h-21a2.5,2.5 0,0 1,0 -5z"/>
+    <path fill="#FFFFFF" d="M32,34h32a4,4 0,0 1,4 4v16a4,4 0,0 1,-4 4h-32a4,4 0,0 1,-4 -4v-16a4,4 0,0 1,4 -4z"/>
+    <path fill="#FFFFFF" d="M68,41L80,35V57L68,51z"/>
+    <path fill="#14532D" d="M48,46m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0"/>
+    <path fill="#4ADE80" d="M48,46m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0"/>
+    <path fill="#EF4444" d="M34,39m-2.8,0a2.8,2.8 0,1 1,5.6 0a2.8,2.8 0,1 1,-5.6 0"/>
+  </g>
+</svg>
