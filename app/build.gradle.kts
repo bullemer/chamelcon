@@ -11,8 +11,8 @@ android {
         applicationId = "de.xbg.chameleonstream"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.10.2"
+        versionCode = 31
+        versionName = "0.16.0"
     }
 
     buildTypes {
@@ -37,5 +37,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.github.pedroSG94.RootEncoder:library:2.8.2")
+    implementation("io.github.thibaultbee.srtdroid:srtdroid-core:1.9.1")
+    implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     testImplementation("junit:junit:4.13.2")
 }

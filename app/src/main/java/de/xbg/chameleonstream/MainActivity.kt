@@ -37,6 +37,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private val maxYaw = 122     // pan range in degrees
 
     companion object {
+        /** CamMode key chosen on the start screen. */
+        const val EXTRA_MODE = "mode"
         const val AXIS_YAW = 0
         const val AXIS_PITCH = 1
         const val AIM_SPEED = 200   // remote: 100 slow / 400 fast
@@ -127,6 +129,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
+        findViewById<Button>(R.id.btnChange).setOnClickListener { backToHome() }
 
         preview = findViewById(R.id.preview)
         url = findViewById(R.id.url)
@@ -169,6 +172,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         }
         btnSwitchCam = findViewById(R.id.btnSwitchCam)
         stabilize = findViewById(R.id.stabilize)
+        // The start screen passes the chosen mode; without it (e.g. restored task) keep the saved one.
+        intent?.getStringExtra(EXTRA_MODE)?.let { prefs.edit().putString("camMode", it).apply() }
         role = CamMode.byKey(prefs.getString("camMode", null))
 
         gimbal = GimbalBle(this, this)
@@ -338,6 +343,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         saveSrtFields()  // keeps the camera slot of the old mode
         role = m
         prefs.edit().putString("camMode", m.key).apply()
+        if (m != CamMode.GIMBAL) prefs.edit().putString(HomeActivity.KEY_PHONE_MODE, m.key).apply()
         if (m != CamMode.GIMBAL && gimbalState != GimbalBle.State.IDLE && gimbalState != GimbalBle.State.DISCONNECTED) {
             gimbal.disconnect()
             onState(GimbalBle.State.DISCONNECTED, "off (${m.key} mode)")
@@ -359,6 +365,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
      * Reporter: handheld, home zoom 1x, pinch freely, front/back switch, stabilisation (default on).
      */
     private fun applyCameraMode(moveZoom: Boolean = true) {
+        // Gimbal = "Chameleon gimbal" screen without the mode choice; fixed/reporter = "Phone camera"
+        // with only those two. The dashboard may still switch modes remotely; the header follows.
+        findViewById<TextView>(R.id.modeTitle).text = if (role == CamMode.GIMBAL) "Chameleon gimbal" else "Phone camera"
+        val phone = if (role == CamMode.GIMBAL) View.GONE else View.VISIBLE
+        camMode.visibility = phone
+        findViewById<View>(R.id.camModeLabel).visibility = phone
+        findViewById<View>(R.id.modeGimbal).visibility = View.GONE
         gimbalBox.visibility = if (role == CamMode.GIMBAL) View.VISIBLE else View.GONE
         btnGimbal.visibility = gimbalBox.visibility
         btnTrack.visibility = gimbalBox.visibility
@@ -1249,4 +1262,18 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+    /** Back to the start screen (the stream must be stopped: it lives in this activity). */
+    private fun backToHome() {
+        if (stream?.isStreaming == true) { toast("Stop the stream first"); return }
+        if (isTaskRoot) startActivity(android.content.Intent(this, HomeActivity::class.java))
+        finish()
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val m = intent.getStringExtra(EXTRA_MODE)?.let { CamMode.byKey(it) } ?: return
+        if (m != role) camMode.check(radioOf(m))  // -> changeMode (refuses while streaming)
+    }
 }
