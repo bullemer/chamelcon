@@ -29,6 +29,7 @@ class CloudActivity : AppCompatActivity() {
     private val providers = CloudConfig.Provider.entries
     private val whens = CloudConfig.UploadWhen.entries
     private val minutes = listOf(2, 5, 10, 15)
+    private val limits = listOf(0, 1000, 2000, 4000)
 
     private lateinit var enabled: CheckBox
     private lateinit var provider: android.widget.Spinner
@@ -41,6 +42,8 @@ class CloudActivity : AppCompatActivity() {
     private lateinit var secretKey: android.widget.EditText
     private lateinit var uploadWhen: android.widget.Spinner
     private lateinit var pieceLen: android.widget.Spinner
+    private lateinit var limit: android.widget.Spinner
+    private lateinit var deleteKept: android.widget.Button
     private lateinit var keepLocal: CheckBox
     private lateinit var result: TextView
     private lateinit var queue: TextView
@@ -83,6 +86,8 @@ class CloudActivity : AppCompatActivity() {
         uploadWhen = ui.spinner(whens.map { it.label }).also(col::addView)
         col.addView(ui.note("\"During the stream\" shares the phone's upload with the live stream: fine on good mobile data or Wi-Fi; " +
             "choose \"after\" or \"Wi-Fi only\" on a weak connection."))
+        limit = ui.spinner(limits.map { if (it == 0) "No upload speed limit while streaming" else "While streaming: upload at most ${it / 1000} Mbit/s" }).also(col::addView)
+        col.addView(ui.note("The limit keeps room for the live picture. After the stream the upload runs at full speed."))
         pieceLen = ui.spinner(minutes.map { "Pieces of $it minutes" }).also(col::addView)
         keepLocal = check("Keep a copy on the phone after upload").also(col::addView)
 
@@ -91,6 +96,7 @@ class CloudActivity : AppCompatActivity() {
         col.addView(result)
         col.addView(ui.label("On this phone", bold = true))
         queue = ui.label("").also(col::addView)
+        deleteKept = ui.button("Delete uploaded copies from the phone") { confirmDeleteKept() }.also(col::addView)
 
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#111111")); addView(col) }
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
@@ -117,7 +123,9 @@ class CloudActivity : AppCompatActivity() {
         region.setText(c.regionOrEndpoint); bucket.setText(c.bucket); prefix.setText(c.prefix)
         accessKey.setText(c.accessKey); secretKey.setText(c.secretKey)
         uploadWhen.setSelection(whens.indexOf(c.uploadWhen))
-        pieceLen.setSelection(minutes.indexOf(c.segmentMinutes).coerceAtLeast(1))
+        // Unknown value -> 5 minutes. (coerceAtLeast(1) would also turn "2 minutes", index 0, into 5.)
+        pieceLen.setSelection(minutes.indexOf(c.segmentMinutes).let { if (it < 0) minutes.indexOf(5) else it })
+        limit.setSelection(limits.indexOf(c.limitKbps).coerceAtLeast(0))
         keepLocal.isChecked = c.keepLocal
         showProvider()
     }
@@ -133,6 +141,7 @@ class CloudActivity : AppCompatActivity() {
         uploadWhen = whens[uploadWhen.selectedItemPosition.coerceAtLeast(0)],
         keepLocal = keepLocal.isChecked,
         segmentMinutes = minutes[pieceLen.selectedItemPosition.coerceAtLeast(0)],
+        limitKbps = limits[limit.selectedItemPosition.coerceAtLeast(0)],
     )
 
     private fun save() = CloudConfig.save(this, current())
@@ -145,6 +154,17 @@ class CloudActivity : AppCompatActivity() {
             CloudUploads.schedule(this) -> "Upload started" + if (current().uploadWhen == CloudConfig.UploadWhen.WIFI) " (waits for Wi-Fi)" else ""
             else -> "Could not start the upload"
         }
+    }
+
+    private fun confirmDeleteKept() {
+        val files = CloudUploads.kept(this)
+        if (files.isEmpty()) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Delete ${files.size} uploaded file(s) from the phone?")
+            .setMessage("They are in the bucket. This frees %.0f MB on the phone.".format(files.sumOf { it.length() } / 1e6))
+            .setPositiveButton("Delete") { _, _ -> result.text = "Deleted ${CloudUploads.deleteKept(this)} file(s) from the phone" }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun saveAndTest() {
@@ -164,12 +184,15 @@ class CloudActivity : AppCompatActivity() {
     private val tick = object : Runnable {
         override fun run() {
             val pending = CloudUploads.pending(this@CloudActivity)
+            val kept = CloudUploads.kept(this@CloudActivity)
+            deleteKept.visibility = if (kept.isEmpty()) View.GONE else View.VISIBLE
             val mb = pending.sumOf { it.length() } / 1e6
             queue.text = buildString {
                 append(if (pending.isEmpty()) "Nothing waiting for upload." else "${pending.size} piece(s) waiting, %.0f MB".format(mb))
                 CloudUploads.current?.let { append("\nUploading $it: ${(CloudUploads.progress * 100).toInt()} %") }
                 CloudUploads.lastDone?.let { append("\nLast uploaded: $it") }
                 CloudUploads.lastError?.let { append("\nProblem: $it") }
+                if (kept.isNotEmpty()) append("\nKept on the phone after upload: ${kept.size} file(s), %.0f MB".format(kept.sumOf { it.length() } / 1e6))
                 append("\nFolder: Android/data/${packageName}/files/Movies/Chamelcon")
             }
             handler.postDelayed(this, 1000)

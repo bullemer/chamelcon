@@ -71,6 +71,32 @@ object CloudUploads {
         }
     }
 
+    /** True while a stream is being recorded (uploads then respect the speed limit). */
+    val recording get() = activeSession != null
+
+    /** Uploaded pieces whose phone copy was kept ("keep a copy"). */
+    fun kept(ctx: Context): List<File> = root(ctx).listFiles().orEmpty().filter { it.isDirectory }
+        .flatMap { d -> d.listFiles().orEmpty().filter { it.name.endsWith(".mp4") && File(it.path + ".done").exists() } }
+
+    /** Deletes the kept copies (they are in the bucket); returns how many. */
+    fun deleteKept(ctx: Context): Int {
+        val files = kept(ctx)
+        files.forEach { it.delete(); File(it.path + ".done").delete() }
+        root(ctx).listFiles().orEmpty().filter { it.isDirectory && it != activeSession && it.listFiles().isNullOrEmpty() }.forEach { it.delete() }
+        return files.size
+    }
+
+    /**
+     * One line for the streaming screens and the start screen: an upload problem, the running
+     * upload, or what is waiting; null when there is nothing to say.
+     */
+    fun statusLine(ctx: Context): String? {
+        lastError?.let { return "⚠ Upload problem: $it" }
+        current?.let { return "Uploading ${it.substringAfterLast('/')}: ${(progress * 100).toInt()} %" }
+        val n = pending(ctx).size
+        return if (n > 0) "$n piece(s) waiting for upload" else null
+    }
+
     /** Recorded pieces not uploaded yet, oldest first. */
     fun pending(ctx: Context): List<File> = root(ctx).listFiles().orEmpty().filter { it.isDirectory }
         .flatMap { d -> d.listFiles().orEmpty().filter { it.name.endsWith(".mp4") && !File(it.path + ".done").exists() } }
@@ -125,11 +151,11 @@ object CloudUploads {
     /** S3 client whose connections use [internet]; fails with a retryable error when there is none. */
     fun client(ctx: Context, c: CloudConfig): S3Client {
         val app = ctx.applicationContext
-        return S3Client(c) { url ->
+        return S3Client(c, open = { url ->
             (internet(app, c.uploadWhen == CloudConfig.UploadWhen.WIFI)
                 ?: throw IOException(if (c.uploadWhen == CloudConfig.UploadWhen.WIFI) "no Wi-Fi with internet" else "no internet connection"))
                 .openConnection(url)
-        }
+        }, limitKbps = { if (recording) CloudConfig.load(app).limitKbps else 0 })
     }
 
     /** A finished piece: upload now unless the settings say "after the stream". */

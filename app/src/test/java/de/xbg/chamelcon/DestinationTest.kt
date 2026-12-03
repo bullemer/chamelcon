@@ -40,6 +40,20 @@ class DestinationTest {
         assertEquals("rtmp://server.example/…", Destination.display("rtmp://user:secret@server.example/app/key"))
     }
 
+    @Test fun recordOnlyNeedsNoKey() {
+        assertEquals(Destination.RECORD_ONLY, Destination.url(Platform.RECORD, ""))
+        assertNull(Destination.problem(Platform.RECORD, ""))
+        assertEquals("recording only", Destination.display(Destination.RECORD_ONLY))
+        assertNull(Destination.platformOf(Destination.RECORD_ONLY))
+    }
+
+    @Test fun platformLimits() {
+        val twitch = Destination.platformOf(Destination.url(Platform.TWITCH, "live_1")!!)!!
+        assertEquals(6_000_000, twitch.maxBitrate); assertEquals(1080, twitch.maxHeight)
+        assertEquals(0, Destination.platformOf(Destination.url(Platform.YOUTUBE, "abcd")!!)!!.maxBitrate)
+        assertNull(Destination.platformOf("rtmp://my.server/app/key"))
+    }
+
     @Test fun displayHidesKey() {
         assertEquals("YouTube", Destination.display("rtmps://a.rtmps.youtube.com/live2/secret"))
         assertEquals("Facebook", Destination.display("rtmps://live-api-s.facebook.com:443/rtmp/FB-1?s_bl=1"))

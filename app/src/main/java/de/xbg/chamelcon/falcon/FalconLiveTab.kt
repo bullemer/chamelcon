@@ -50,13 +50,18 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private val fanout = FalconFanout()
     private var session: FalconSession? = null
     private var relay: FalconRelay? = null
+    /** "Record only": cloud recording without a live destination. */
+    private var recordOnly = false
+    /** Destination while sending: its platform may limit the bitrate (see [levels]). */
+    private var liveTarget: String? = null
+    private var sessionLevels: List<FalconProtocol.Level>? = null
     private var boundProcess = false
     private var lastBytes = 0L; private var lastFrames = 0L
     private var appliedQuality = -1
     override val view: View
 
-    /** The stream is being sent to broadcast-control / RTMP. */
-    val sending get() = relay != null
+    /** The stream is being sent to broadcast-control / RTMP, or recorded for the cloud only. */
+    val sending get() = relay != null || recordOnly
     /** The Falcon's stream is being pulled (for the preview and/or sending). */
     val pulling get() = session != null
 
@@ -137,20 +142,39 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private fun renderCloud() {
         val c = de.xbg.chamelcon.cloud.CloudConfig.load(host.activity)
         if (cloudCheck.isChecked != c.enabled) cloudCheck.isChecked = c.enabled
-        cloudLine.text = de.xbg.chamelcon.cloud.CloudActivity.summary(host.activity)
+        val uploads = de.xbg.chamelcon.cloud.CloudUploads.statusLine(host.activity)
+        cloudLine.text = de.xbg.chamelcon.cloud.CloudActivity.summary(host.activity) + (uploads?.let { "\n$it" } ?: "")
+        cloudLine.setTextColor(Color.parseColor(if (uploads?.startsWith("⚠") == true) "#FFB74D" else "#9E9E9E"))
     }
-    private val levels get() = FalconProtocol.qualities[quality.selectedItemPosition.coerceAtLeast(0)]
+
+    /** Keeps the upload line current while the tab is shown. */
+    private val cloudTick = object : Runnable {
+        override fun run() { renderCloud(); handler.postDelayed(this, 3000) }
+    }
+    private val chosenLevels get() = FalconProtocol.qualities[quality.selectedItemPosition.coerceAtLeast(0)]
+
+    /**
+     * The ladder asked of the Falcon: the chosen one, without the steps above what the live
+     * platform takes (Twitch, Facebook: 6 Mbit/s). If nothing of it fits, the best ladder that does.
+     */
+    private val levels: List<FalconProtocol.Level> get() {
+        val cap = liveTarget?.let(de.xbg.chamelcon.Destination::platformOf)?.maxBitrate ?: 0
+        if (cap <= 0) return chosenLevels
+        return chosenLevels.filter { it.bitrate <= cap }.ifEmpty {
+            FalconProtocol.qualities.firstOrNull { it.first().bitrate <= cap } ?: chosenLevels
+        }
+    }
 
     // ---------------------------------------------------------------- tab lifecycle
     override fun onShown() {
         shown = true
         sendSummary.text = host.outputSummary()  // destination may have been edited under Setup
-        renderCloud()
+        handler.removeCallbacks(cloudTick); handler.post(cloudTick)
         if (previewView.holder.surface?.isValid == true) { previewSurfaceReady = true; attachPreview() }
     }
 
     /** The preview belongs to this tab: it stops when the tab is left. */
-    override fun onHidden() { shown = false; previewSurfaceReady = false; detachPreview() }
+    override fun onHidden() { shown = false; previewSurfaceReady = false; handler.removeCallbacks(cloudTick); detachPreview() }
 
     /** The screen went to the background: without live sending nothing needs to run. */
     fun onScreenStopped() { if (!sending) { session?.stop(); session = null } }
@@ -160,7 +184,7 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         if (sending) stop("Stopped")
         fanout.preview?.release(); fanout.preview = null
         session?.stop(); session = null
-        handler.removeCallbacks(tick)
+        handler.removeCallbacks(tick); handler.removeCallbacks(cloudTick)
     }
 
     override fun render() {
@@ -191,7 +215,8 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
             else -> rec.state.label + (FalconStatus.recordError(rec.errorCode)?.let { " — $it" } ?: "")
         }
         startBtn.isEnabled = connected || sending
-        startBtn.text = if (sending) "Stop sending" else "Start sending"
+        startBtn.text = if (recordOnly) "Stop recording" else if (sending) "Stop sending" else
+            if (host.outputTarget() == de.xbg.chamelcon.Destination.RECORD_ONLY) "Start recording" else "Start sending"
         previewBtn.text = if (previewOn) "Hide preview" else "Show preview"
         if (!previewOn) previewMsg.text = "Preview off" else if (session == null) previewMsg.text = if (connected) "Starting preview …" else "Connect to see the picture"
         // Pull only when someone looks at it (preview on screen) or it is being sent.
@@ -236,7 +261,9 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         val p = host.net.pathTo(h)
         val ip = p.localIp
         if (p.via == FalconNet.Via.NONE || ip == null) { setStatus("No network to the Falcon"); return false }
-        session = FalconSession(h, id, levels, ip, FalconProtocol.DEFAULT_SRT_PORT, p.socketFactory, p.network, host.net, fanout) { t ->
+        val ladder = levels
+        sessionLevels = ladder
+        session = FalconSession(h, id, ladder, ip, FalconProtocol.DEFAULT_SRT_PORT, p.socketFactory, p.network, host.net, fanout) { t ->
             setStatus(t); host.post { if (!sending) previewMsg.text = if (t.startsWith("Receiving")) "" else t }
         }.also { it.start() }
         lastBytes = 0; lastFrames = 0
@@ -280,24 +307,50 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         if (target == null) { setStatus(host.outputProblem()); host.showTab("Setup"); return }
         host.saveSettings()
         sendSummary.text = host.outputSummary()
+        if (target == de.xbg.chamelcon.Destination.RECORD_ONLY) { startRecordOnly(); return }
+        liveTarget = target
         // A destination on one of the phone's Wi-Fi networks (laptop at the pitch) must be reached
         // over that network: Android would send it via mobile data when that Wi-Fi has no internet
         // (Falcon hotspot), and never routes to the app-only hotspot joined by the app.
         val outHost = runCatching { java.net.URI(target.substringBefore('?')).host?.trim('[', ']') }.getOrNull()
         val outNet = outHost?.takeIf { host.net.isLocal(it) }?.let { host.net.pathTo(it).network }
         boundProcess = outNet != null && host.net.bindProcess(outNet)
-        val r = FalconRelay(target, levels.first().width, levels.first().height) { setStatus(it) }
+        val ladder = levels
+        val r = FalconRelay(target, ladder.first().width, ladder.first().height) { setStatus(it) }
         relay = r; fanout.relay = r
+        // A running preview pull may use a ladder the platform does not take: start it again.
+        if (session != null && sessionLevels != ladder) { session?.stop(); session = null }
         if (!ensureSession()) { stop("Not started"); return }
-        if (de.xbg.chamelcon.cloud.CloudRecording.wanted(host.activity)) runCatching {
-            val c = de.xbg.chamelcon.cloud.CloudRecording(host.activity, "falcon", expectAudio = true) { setStatus(it) }
-            cloud = c; fanout.recorder = de.xbg.chamelcon.cloud.FalconCloudSink(c)
-        }.onFailure { setStatus("Cloud recording could not start: ${it.message}") }
+        if (ladder != chosenLevels) de.xbg.chamelcon.Destination.platformOf(target)?.let { p ->
+            setStatus("${p.label} takes up to %.0f Mbit/s: sending ${ladder.first().label}".format(p.maxBitrate / 1e6))
+        }
+        if (de.xbg.chamelcon.cloud.CloudRecording.wanted(host.activity)) startCloud()
         runCatching { StreamService.show(host.activity, "Falcon → ${de.xbg.chamelcon.Destination.display(target)}", falcon = true) }
         host.render()
     }
 
+    private fun startCloud() = runCatching {
+        val c = de.xbg.chamelcon.cloud.CloudRecording(host.activity, "falcon", expectAudio = true) { setStatus(it) }
+        cloud = c; fanout.recorder = de.xbg.chamelcon.cloud.FalconCloudSink(c)
+    }.onFailure { setStatus("Cloud recording could not start: ${it.message}") }.isSuccess
+
+    /** Record only: the Falcon's picture is recorded in pieces for the cloud, nothing is sent live. */
+    private fun startRecordOnly() {
+        if (!de.xbg.chamelcon.cloud.CloudRecording.possible(host.activity)) {
+            setStatus("Set up the cloud storage first")
+            de.xbg.chamelcon.cloud.CloudActivity.open(host.activity)
+            return
+        }
+        recordOnly = true
+        if (!ensureSession() || !startCloud()) { stop("Not started"); return }
+        setStatus("Recording only (no live stream)")
+        runCatching { StreamService.show(host.activity, "Falcon → recording to the cloud", falcon = true) }
+        host.render()
+    }
+
     private fun stop(text: String) {
+        recordOnly = false
+        liveTarget = null
         fanout.recorder = null
         cloud?.stop(); cloud = null
         fanout.relay = null

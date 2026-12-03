@@ -13,6 +13,8 @@ class S3Client(
     private val c: CloudConfig,
     /** Opens the connection, e.g. on a chosen network; default: the process's default route. */
     private val open: (URL) -> java.net.URLConnection = { it.openConnection() },
+    /** Upload speed limit in kbit/s, asked again for every chunk; 0 = none. */
+    private val limitKbps: () -> Int = { 0 },
 ) {
 
     /** HTTP status + S3 error code, for deciding between "retry later" and "settings are wrong". */
@@ -50,7 +52,7 @@ class S3Client(
             if (body != null || method == "PUT" || method == "POST") {
                 con.doOutput = true
                 con.setFixedLengthStreamingMode(len)
-                con.outputStream.use { if (body != null) it.write(body, 0, len) }
+                con.outputStream.use { if (body != null) write(it, body, len) }
             }
             val status = con.responseCode
             val text = (if (status >= 400) con.errorStream else con.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
@@ -62,6 +64,21 @@ class S3Client(
             return Response(status, text, con.headerFields.filterKeys { it != null })
         } finally {
             con.disconnect()
+        }
+    }
+
+    /** Writes [len] bytes, paced to [limitKbps] so an upload leaves room for a running live stream. */
+    private fun write(out: java.io.OutputStream, body: ByteArray, len: Int) {
+        var off = 0
+        var since = System.nanoTime(); var sent = 0L
+        while (off < len) {
+            val n = minOf(CHUNK, len - off)
+            out.write(body, off, n); off += n
+            val kbps = limitKbps()
+            if (kbps <= 0) { since = System.nanoTime(); sent = 0; continue }
+            sent += n
+            val aheadNs = sent * 8_000_000L / kbps - (System.nanoTime() - since)  // time these bytes should take, minus time taken
+            if (aheadNs > 1_000_000) try { Thread.sleep(aheadNs / 1_000_000) } catch (e: InterruptedException) { throw IOException("stopped") }
         }
     }
 
@@ -113,6 +130,8 @@ class S3Client(
     }
 
     companion object {
+        private const val CHUNK = 16 * 1024
+
         fun amzDate(): String = SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 

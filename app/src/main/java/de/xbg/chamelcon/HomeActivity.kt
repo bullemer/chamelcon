@@ -74,10 +74,10 @@ class HomeActivity : AppCompatActivity() {
         root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         // Cloud recording applies to all three; its own screen holds the bucket settings.
         root.addView(TextView(this).apply {
-            val waiting = de.xbg.chamelcon.cloud.CloudUploads.pending(this@HomeActivity).size
-            text = "☁  " + de.xbg.chamelcon.cloud.CloudActivity.summary(this@HomeActivity) +
-                (if (waiting > 0) " · $waiting piece(s) waiting for upload" else "") + "  ›"
-            textSize = 14f; setTextColor(Color.parseColor("#80CBC4")); setPadding(dp(6), dp(12), 0, 0)
+            val uploads = de.xbg.chamelcon.cloud.CloudUploads.statusLine(this@HomeActivity)
+            text = "☁  " + de.xbg.chamelcon.cloud.CloudActivity.summary(this@HomeActivity) + (uploads?.let { " · $it" } ?: "") + "  ›"
+            textSize = 14f; setPadding(dp(6), dp(12), 0, 0)
+            setTextColor(Color.parseColor(if (uploads?.startsWith("⚠") == true) "#FFB74D" else "#80CBC4"))
             isClickable = true; setOnClickListener { de.xbg.chamelcon.cloud.CloudActivity.open(this@HomeActivity) }
         })
         return root

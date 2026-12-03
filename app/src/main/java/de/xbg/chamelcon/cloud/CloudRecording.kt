@@ -31,6 +31,8 @@ class CloudRecording(ctx: Context, mode: String, expectAudio: Boolean, private v
     companion object {
         /** True when the user switched cloud recording on and the bucket settings are complete. */
         fun wanted(ctx: Context) = CloudConfig.load(ctx).ready
+        /** Record-only mode needs just the bucket settings; the "also record" switch does not matter. */
+        fun possible(ctx: Context) = CloudConfig.load(ctx).canUpload
     }
 }
 

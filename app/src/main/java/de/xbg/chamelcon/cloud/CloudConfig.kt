@@ -16,6 +16,8 @@ data class CloudConfig(
     val uploadWhen: UploadWhen,
     val keepLocal: Boolean,
     val segmentMinutes: Int,
+    /** Upload speed limit in kbit/s while a stream or recording runs; 0 = none. */
+    val limitKbps: Int = 0,
 ) {
     enum class Provider(val key: String, val label: String, val fieldHint: String, val help: String) {
         AWS("aws", "Amazon S3", "Region, e.g. eu-central-1",
@@ -112,6 +114,7 @@ data class CloudConfig(
                 uploadWhen = UploadWhen.of(p.getString("cloudWhen", null)),
                 keepLocal = p.getBoolean("cloudKeepLocal", false),
                 segmentMinutes = p.getInt("cloudSegmentMin", 5),
+                limitKbps = p.getInt("cloudLimitKbps", 0),
             )
         }
 
@@ -125,6 +128,7 @@ data class CloudConfig(
                 .putString("cloudWhen", c.uploadWhen.key)
                 .putBoolean("cloudKeepLocal", c.keepLocal)
                 .putInt("cloudSegmentMin", c.segmentMinutes)
+                .putInt("cloudLimitKbps", c.limitKbps)
                 .apply()
             SecretStore(ctx).apply { put("cloudAccessKey", c.accessKey); put("cloudSecretKey", c.secretKey) }
             cached = c.copy(regionOrEndpoint = c.regionOrEndpoint.trim(), bucket = c.bucket.trim(), prefix = c.prefix.trim())

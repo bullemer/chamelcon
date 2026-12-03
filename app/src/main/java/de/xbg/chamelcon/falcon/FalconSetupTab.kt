@@ -129,6 +129,7 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
         if (h.isEmpty()) "To broadcast-control: set the address under Setup" else "To broadcast-control $h as $slot (destination: Setup)"
     } else {
         if (destination.target() == null) "To ${destination.selected.label}: ${destination.problem()} under Setup"
+        else if (destination.target() == de.xbg.chamelcon.Destination.RECORD_ONLY) "Record only, nothing is sent live (destination: Setup)"
         else "To ${destination.summary()} (destination: Setup)"
     }
 
@@ -136,7 +137,9 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
 
     /** URL for the relay, or null when the destination is missing or invalid. */
     fun outputTarget(): String? = if (toBroadcastControl) broadcastControl()?.url() else
-        destination.target()?.takeIf { Regex("^(rtmps?|srt)://.+", RegexOption.IGNORE_CASE).matches(it) }  // what the relay can send
+        destination.target()?.takeIf {  // what the relay can send, or record only
+            it == de.xbg.chamelcon.Destination.RECORD_ONLY || Regex("^(rtmps?|srt)://.+", RegexOption.IGNORE_CASE).matches(it)
+        }
 
     private fun broadcastControl(): StreamTarget.Srt? = runCatching {
         StreamTarget.parseSrt(bcHost.text.toString().trim())?.let { l ->  // a pasted srt:// link

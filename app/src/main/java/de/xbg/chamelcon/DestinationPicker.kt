@@ -32,13 +32,15 @@ class DestinationPicker(ctx: Context, private val prefs: SharedPreferences, priv
     }
     private val help = ui.note("")
 
+    private val keyRow = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        addView(keyField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(showKey)
+    }
+
     val view: View = ui.column().apply {
         addView(spinner)
-        addView(LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(keyField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(showKey)
-        })
+        addView(keyRow)
         addView(help)
     }
 
@@ -64,7 +66,8 @@ class DestinationPicker(ctx: Context, private val prefs: SharedPreferences, priv
         if (p == Destination.Platform.URL) "stream_url_$screen" else "stream_${p.key}"
 
     private fun show() {
-        keyField.setText(secrets.get(secretName(platform)))
+        keyRow.visibility = if (platform == Destination.Platform.RECORD) View.GONE else View.VISIBLE
+        keyField.setText(if (platform == Destination.Platform.RECORD) "" else secrets.get(secretName(platform)))
         keyField.hint = if (platform == Destination.Platform.URL) "rtmp://server/app/key" else "${platform.label} stream key"
         help.text = platform.keyHelp
         showKey.isChecked = false
@@ -80,7 +83,7 @@ class DestinationPicker(ctx: Context, private val prefs: SharedPreferences, priv
     }
 
     fun save() {
-        secrets.put(secretName(platform), keyField.text.toString())
+        if (platform != Destination.Platform.RECORD) secrets.put(secretName(platform), keyField.text.toString())
         prefs.edit().putString("dest_$screen", platform.key).apply()
     }
 

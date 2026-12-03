@@ -85,6 +85,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     // The user's Start/Stop decides; connection problems never end the stream on their own.
     private var wantStream = false
+    /** "Record only": the cloud recording runs without a live stream. */
+    private var recordOnly = false
     private var currentTarget = ""
     private var attempts = 0
     private var retryPendingUntil = 0L  // elapsedRealtime; platform targets only (see reconnect)
@@ -524,6 +526,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         super.onStop()
         foreground = false
         refreshLink()
+        cloudHandler.removeCallbacks(cloudTick)
         if (::destination.isInitialized) {  // a typed stream key and the choice SRT/platform must survive leaving the screen
             destination.save()
             prefs.edit().putString("protocol", if (useSrt) "srt" else "url").apply()
@@ -533,7 +536,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     /** With the foreground service the camera normally stays open: only a closed one is replaced. */
     private fun cameraNeedsRecovery(): Boolean {
-        if (!wantStream) return true
+        if (!wantStream && !recordOnly) return true
         val cam = stream?.videoSource as? Camera2Source ?: return false
         return !cam.isRunning()
     }
@@ -542,7 +545,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         super.onStart()
         foreground = true
         refreshLink()
-        refreshCloudSummary()
+        cloudHandler.removeCallbacks(cloudTick); cloudHandler.post(cloudTick)
         if (wasStopped) {
             wasStopped = false
             if (cameraNeedsRecovery()) recoverCamera()
@@ -566,6 +569,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun toggleStream() {
         val s = stream ?: return requestPermissionsIfNeeded()
+        if (recordOnly) { stopRecordOnly(); return }
         if (wantStream || s.isStreaming) {
             stopStreaming("Stream: stopped")
             return
@@ -574,6 +578,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             toast(ex.message ?: "Invalid stream address")
             return
         } ?: return
+        if (target == Destination.RECORD_ONLY) { startRecordOnly(s); return }
         saveSrtFields()
         startPreview()
         wantStream = true
@@ -694,12 +699,46 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         if (!::cloudRecord.isInitialized) return
         val c = de.xbg.chamelcon.cloud.CloudConfig.load(this)
         if (cloudRecord.isChecked != c.enabled) cloudRecord.isChecked = c.enabled
-        cloudSummary.text = cloudRecording?.let { "Recording: ${it.summary}" } ?: de.xbg.chamelcon.cloud.CloudActivity.summary(this)
+        val uploads = de.xbg.chamelcon.cloud.CloudUploads.statusLine(this)
+        cloudSummary.text = (cloudRecording?.let { "Recording: ${it.summary}" } ?: de.xbg.chamelcon.cloud.CloudActivity.summary(this)) +
+            (uploads?.let { "\n$it" } ?: "")
+        cloudSummary.setTextColor(android.graphics.Color.parseColor(if (uploads?.startsWith("⚠") == true) "#FFB74D" else "#9E9E9E"))
+    }
+
+    /** Keeps the recording and upload line current while the screen is visible. */
+    private val cloudTick = object : Runnable {
+        override fun run() { refreshCloudSummary(); cloudHandler.postDelayed(this, 3000) }
+    }
+    private val cloudHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Record only: the camera is recorded in pieces for the cloud, nothing is sent live. */
+    private fun startRecordOnly(s: GenericStream) {
+        if (!de.xbg.chamelcon.cloud.CloudRecording.possible(this)) {
+            toast("Set up the cloud storage first")
+            de.xbg.chamelcon.cloud.CloudActivity.open(this)
+            return
+        }
+        saveSrtFields()
+        startPreview()
+        startCloudRecording(s, force = true)
+        if (cloudRecording == null) return  // could not start; a toast said why
+        recordOnly = true
+        resolution.isEnabled = false
+        setStreamUi(true, "Recording only (no live stream)")
+        StreamService.show(this, "Recording to the cloud")
+    }
+
+    private fun stopRecordOnly() {
+        recordOnly = false
+        stopCloudRecording()
+        StreamService.stop(this)
+        setStreamUi(false, "Stream: off")
     }
 
     /** Records the stream's encoded frames in pieces for the cloud (no second encoder). */
-    private fun startCloudRecording(s: GenericStream) {
-        if (cloudRecording != null || !de.xbg.chamelcon.cloud.CloudRecording.wanted(this)) return
+    private fun startCloudRecording(s: GenericStream, force: Boolean = false) {
+        if (cloudRecording != null) return
+        if (!force && !de.xbg.chamelcon.cloud.CloudRecording.wanted(this)) return
         try {
             val r = de.xbg.chamelcon.cloud.CloudRecording(this, role.key, expectAudio = true) { msg -> runOnUiThread { toast(msg); refreshCloudSummary() } }
             if (!s.isRecording) s.setRecordController(cloudController)
@@ -843,6 +882,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             return t.url()
         }
         val target = destination.target() ?: run { toast(destination.problem()); return null }
+        if (target == Destination.RECORD_ONLY) return target  // MP4 takes H.264 and H.265
+        // Facebook and Twitch take up to 1080p; at 1080p the app's bitrate is within their limit.
+        Destination.platformOf(target)?.takeIf { it.maxHeight in 1 until quality.height }?.let { p ->
+            toast("${p.label} takes up to ${p.maxHeight}p: choose ${p.maxHeight}p or less under Resolution")
+            return null
+        }
         if (hevc && !target.startsWith("srt://", ignoreCase = true)) {
             toast("${destination.selected.label} needs H.264: switch the codec from H.265 to H.264")
             return null
@@ -1002,7 +1047,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
 
     private fun setStreamUi(on: Boolean, text: String) {
-        btnStream.text = if (on) "Stop stream" else "Start stream"
+        btnStream.text = if (recordOnly) "Stop recording" else if (on) "Stop stream" else "Start stream"
         if (!on) refreshLink()
         refreshCloudSummary()
         resolution.isEnabled = !on
@@ -1305,6 +1350,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         gimbal.disconnect()
         stream?.let {
             if (it.isStreaming) it.stopStream()
+            recordOnly = false
             stopCloudRecording()
             if (it.isOnPreview) it.stopPreview()
             it.release()
@@ -1359,6 +1405,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     /** Back to the start screen (the stream must be stopped: it lives in this activity). */
     private fun backToHome() {
+        if (recordOnly) { toast("Stop the recording first"); return }
         if (wantStream || stream?.isStreaming == true) { toast("Stop the stream first"); return }
         if (isTaskRoot) startActivity(android.content.Intent(this, HomeActivity::class.java))
         finish()

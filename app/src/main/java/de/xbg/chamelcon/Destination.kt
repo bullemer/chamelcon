@@ -9,26 +9,39 @@ package de.xbg.chamelcon
  * They take H.264 + AAC only; key frames every 1-2 s (the app uses 1 s).
  */
 object Destination {
-    enum class Platform(val key: String, val label: String, val server: String?, val keyHelp: String) {
+    /**
+     * [maxBitrate] (bit/s) and [maxHeight] (lines) are what the platform takes; 0 = no limit
+     * the app enforces. The screens keep the stream within them.
+     */
+    enum class Platform(val key: String, val label: String, val server: String?, val keyHelp: String,
+                        val maxBitrate: Int = 0, val maxHeight: Int = 0) {
         YOUTUBE("youtube", "YouTube", "rtmps://a.rtmps.youtube.com/live2",
-            "YouTube Studio → Create → Go live → Stream → \"Stream key\". Up to 1080p."),
+            "YouTube Studio → Create → Go live → Stream → \"Stream key\"."),
         FACEBOOK("facebook", "Facebook", "rtmps://live-api-s.facebook.com:443/rtmp",
-            "Facebook → Live video → Streaming software → \"Stream key\". Max. 1080p, 30 fps, about 6 Mbit/s."),
+            "Facebook → Live video → Streaming software → \"Stream key\". Takes up to 1080p and about 6 Mbit/s; the app stays within that.",
+            maxBitrate = 6_000_000, maxHeight = 1080),
         TWITCH("twitch", "Twitch", "rtmps://ingest.global-contribute.live-video.net/app",
-            "Twitch Creator Dashboard → Settings → Stream → \"Primary stream key\". Keep it at 6 Mbit/s or less."),
+            "Twitch Creator Dashboard → Settings → Stream → \"Primary stream key\". Takes up to 1080p and 6 Mbit/s; the app stays within that.",
+            maxBitrate = 6_000_000, maxHeight = 1080),
         URL("url", "Other (RTMP/SRT URL)", null,
-            "Full address incl. key, e.g. rtmp://server/app/key or srt://host:port?streamid=…");
+            "Full address incl. key, e.g. rtmp://server/app/key or srt://host:port?streamid=…"),
+        RECORD("record", "Record only (no live stream)", null,
+            "Nothing is sent live. The picture is recorded in pieces and uploaded to your bucket (settings: Cloud …).");
 
         companion object {
             fun of(key: String?) = entries.firstOrNull { it.key == key } ?: YOUTUBE
         }
     }
 
+    /** "Target" of [Platform.RECORD]: no live stream, cloud recording only. */
+    const val RECORD_ONLY = "record://cloud"
+
     private val urlPattern = Regex("^(rtmps?|rtsps?|srt|udp)://.+", RegexOption.IGNORE_CASE)
 
     /** URL for the encoder, or null when [input] (key or URL) is unusable; see [problem]. */
     fun url(p: Platform, input: String): String? {
         val s = input.trim()
+        if (p == Platform.RECORD) return RECORD_ONLY
         if (problem(p, s) != null) return null
         if (urlPattern.matches(s)) return StreamTarget.normalize(s)  // checked by problem()
         return "${p.server}/$s"
@@ -38,6 +51,7 @@ object Destination {
     fun problem(p: Platform, input: String): String? {
         val s = input.trim()
         return when {
+            p == Platform.RECORD -> null
             s.isEmpty() -> if (p == Platform.URL) "Enter the stream URL" else "Enter the ${p.label} stream key"
             // An srt:// link is parsed (host, port); a mistyped one must not crash the screen.
             urlPattern.matches(s) -> try { StreamTarget.normalize(s); null } catch (e: IllegalArgumentException) {
@@ -56,6 +70,7 @@ object Destination {
      */
     fun display(url: String): String {
         val s = url.trim()
+        if (s == RECORD_ONLY) return "recording only"
         val scheme = s.substringBefore("://", "").lowercase()
         if (scheme.isEmpty()) return s
         val rest = s.substringAfter("://")

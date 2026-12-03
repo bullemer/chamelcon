@@ -63,11 +63,14 @@ dashboard. The app adds the platform's server and always uses the encrypted conn
 
 | Platform | Where the key is | Note |
 |---|---|---|
-| YouTube | YouTube Studio → Create → Go live → Stream | up to 1080p |
-| Facebook | Live video → Streaming software | 1080p 30 fps, keep it near 6 Mbit/s or less |
-| Twitch | Creator Dashboard → Settings → Stream | 6 Mbit/s or less |
+| YouTube | YouTube Studio → Create → Go live → Stream | no limit set by the app |
+| Facebook | Live video → Streaming software | up to 1080p and 6 Mbit/s |
+| Twitch | Creator Dashboard → Settings → Stream | up to 1080p and 6 Mbit/s |
 | Other | any `rtmp://`, `rtmps://` or `srt://` address | the phone-camera screens also take `rtsp://` |
+| Record only | no key | nothing is sent live, see [Cloud recording](#cloud-recording-all-three-ways) |
 
+- The app keeps the stream within the platform's limits: for Facebook and Twitch the Falcon is
+  asked for at most 6 Mbit/s whatever quality is chosen, and the phone camera refuses more than 1080p.
 - Keys are stored encrypted on the phone (Android Keystore) and shared by all screens: enter each once.
 - The key never appears in the status line or the notification.
 - One live destination at a time. To reach several platforms at once, send to
@@ -85,9 +88,15 @@ While a live stream runs, the app can also record it and upload it to **your own
 - **Recording**: the stream itself is saved as MP4 pieces of 2 to 15 minutes, in the same quality,
   without a second encoder. Every piece plays on its own. Recording runs even when the live
   destination is unreachable.
+- **Record only**: choose "Record only (no live stream)" as the destination to record without
+  going live.
 - **Upload**: during the stream, only on Wi-Fi, or after the stream. Uploads run in the background,
-  survive an app restart and resume a piece where they stopped. Phone copies are deleted after
-  upload unless you choose to keep them. Recording stops by itself when storage runs low.
+  survive an app restart and resume a piece where they stopped. An optional speed limit
+  (1, 2 or 4 Mbit/s) applies while a stream runs, so the upload leaves room for the live picture.
+- **Status where you film**: the streaming screens and the start screen show the running upload,
+  what is waiting, and a warning when an upload fails.
+- **Phone storage**: copies are deleted after upload unless you choose to keep them; kept copies
+  can be removed with one button. Recording stops by itself when storage runs low.
 - **Layout in the bucket**: `<folder>/<date>/<date_time_mode>/part-001.mp4`, `part-002.mp4`, …
 - Access keys are stored encrypted on the phone. Use a key that may only write to that bucket.
 
@@ -133,6 +142,7 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
 - **Falcon hotspot without the XbotGo app**: Setup shows the hotspot's name and password, and
   **Join Falcon hotspot** connects the app to it directly (Android 10+, Android asks once). Only
   Chamelcon uses that connection; mobile data stays available for sending to the internet.
+  After leaving the hotspot the app looks for the Falcon on the phone's normal Wi-Fi by itself.
 - **Live**: in-app preview; sport mode (the list comes from the Falcon); SD-card recording
   (record, pause, resume, stop); send the picture live without re-encoding:
   - to [Matchday Control Center](https://github.com/bullemer/matchday-control-center) (broadcast-control) or any MediaMTX over SRT (own
@@ -280,6 +290,9 @@ camera and the Falcon against a self-hosted S3 server; the platform servers are 
 reachability, but a full broadcast with a real YouTube, Facebook or Twitch key and uploads to
 Amazon S3, Google Cloud Storage and Cloudflare R2 still wait for their first real use. Falcon
 audio was broken in earlier versions (every frame undecodable) and is fixed in 0.19.
+
+New in 0.20: record only, platform limits, upload speed limit, upload status on the streaming
+screens, clean-up of kept copies; all tested with the phone camera and the Falcon.
 
 Reports for other modes, firmware versions, platforms and storage providers are welcome as issues.
 

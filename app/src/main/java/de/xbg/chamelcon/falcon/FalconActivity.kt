@@ -93,6 +93,30 @@ class FalconActivity : AppCompatActivity(), FalconHost {
         if (FalconHotspot.network != null && id != null) { setup.falconId = id; setup.address = FalconProtocol.DEFAULT_HOST; setup.save() }
         setup.renderHotspot()
         restartControl()
+        // Left the hotspot: the Falcon may be on the phone's normal Wi-Fi. Look for it there once
+        // that Wi-Fi is back, instead of leaving "Not connected" for the user to tap.
+        handler.removeCallbacks(connectAfterHotspot)
+        if (!FalconHotspot.active && !searching) {
+            wifiWaitUntil = android.os.SystemClock.elapsedRealtime() + 20_000
+            searching = true  // keeps the status line and the Connect button quiet while waiting
+            connLine.text = "Left the Falcon hotspot: looking for the Falcon on the phone's Wi-Fi …"
+            render()
+            handler.postDelayed(connectAfterHotspot, 1500)
+        }
+    }
+
+    private var wifiWaitUntil = 0L
+    private val connectAfterHotspot = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            if (connected || FalconHotspot.active) { searching = false; render(); return }  // joined again meanwhile
+            if (net.subnets().isEmpty() && android.os.SystemClock.elapsedRealtime() < wifiWaitUntil) {
+                connLine.text = "Waiting for the phone's Wi-Fi …"
+                handler.postDelayed(this, 1000)
+                return
+            }
+            connect(offerHotspot = false)  // the user just left it: no "join the hotspot?" dialog
+        }
     }
 
     override fun onStart() { super.onStart(); restartControl() }
@@ -110,6 +134,7 @@ class FalconActivity : AppCompatActivity(), FalconHost {
 
     override fun onDestroy() {
         live.shutdown()
+        handler.removeCallbacks(connectAfterHotspot)
         control?.stop(); control = null
         FalconHotspot.onChange = null
         if (isFinishing) FalconHotspot.leave(this)  // the hotspot joined by the app ends with the screen
@@ -241,7 +266,7 @@ class FalconActivity : AppCompatActivity(), FalconHost {
      * Finds the Falcon. On its hotspot the address and id are known. Otherwise Bluetooth tells
      * which Falcon is nearby (its id), and the address comes from a known one or a network scan.
      */
-    private fun connect() {
+    private fun connect(offerHotspot: Boolean = true) {
         setup.save()
         if (FalconHotspot.network != null) {  // the app joined the Falcon hotspot
             FalconHotspot.ssid?.let { setup.falconId = it }
@@ -274,8 +299,9 @@ class FalconActivity : AppCompatActivity(), FalconHost {
                 searching = false
                 if (found != null) { setup.address = found; setup.save(); restartControl(); return@post }
                 render()
-                if (id in nearby || seen == null) { offerHotspot(id, nearby = id in nearby); return@post }
+                if (offerHotspot && (id in nearby || seen == null)) { offerHotspot(id, nearby = id in nearby); return@post }
                 connLine.text = when {
+                    id in nearby -> "Falcon $id is on, but not on this network — tap Connect to join its hotspot"
                     nearby.isNotEmpty() -> "Falcon $id not found. Bluetooth sees ${nearby.joinToString()}: enter that id under Setup if it is yours"
                     else -> "Falcon $id not found. Is it on, and on the same Wi-Fi or this phone's hotspot?"
                 }
