@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Chameleon Stream</string>
+    <string name="app_name">Chamelcon</string>
     <string name="launcher_name">Chameleon</string>
     <string name="follow_dashboard">Follow dashboard settings and allow remote control in Gimbal mode</string>
     <string name="save_srt">Save SRT settings</string>

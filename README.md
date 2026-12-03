@@ -1,20 +1,23 @@
 <p align="center">
-  <img src="docs/icon.svg" width="120" alt="Chameleon Stream icon">
+  <img src="docs/icon.png" width="120" alt="Chamelcon icon">
 </p>
 
-<h1 align="center">Chameleon Stream</h1>
+<h1 align="center">Chamelcon</h1>
 
 <p align="center">
-  A small Android app for live streaming with XbotGo cameras:<br>
+  <b>Cham</b>eleon + Fal<b>con</b>: a small Android app for live streaming with XbotGo cameras:<br>
   the <b>Chameleon</b> gimbal tracks while your phone streams, or the <b>Falcon</b> films<br>
   and your phone forwards its picture, over <b>SRT, RTMP or RTSP</b>.
 </p>
 
 <p align="center">
-  <a href="https://github.com/bullemer/chameleon-stream/releases/latest"><img src="https://img.shields.io/github/v/release/bullemer/chameleon-stream?label=download%20APK" alt="Latest release"></a>
+  <a href="https://github.com/bullemer/chamelcon/releases/latest"><img src="https://img.shields.io/github/v/release/bullemer/chamelcon?label=download%20APK" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
+
+> **Formerly "Chameleon Stream".** Renamed in 0.17.0 because the app now serves both the
+> XbotGo Chameleon and the XbotGo Falcon.
 
 > **Unofficial.** Not affiliated with or endorsed by XbotGo. The protocols were worked out
 > from captures of the official app and the devices' own traffic. Use it at your own risk.
@@ -32,11 +35,11 @@
 
 The Chameleon does its player tracking on the device itself. The phone only has to tell it to
 start and then point the camera. The official app records or streams to a fixed set of
-platforms. Chameleon Stream does one thing: **gimbal tracks, phone streams to any URL you
+platforms. Chamelcon does one thing: **gimbal tracks, phone streams to any URL you
 choose**, such as your own MediaMTX/OBS/vMix server, YouTube or Twitch over RTMP, or a
 production switcher over SRT.
 
-The **Falcon** films on its own (two cameras, on-device tracking). Chameleon Stream connects to it
+The **Falcon** films on its own (two cameras, on-device tracking). Chamelcon connects to it
 over Wi-Fi, takes its live picture and forwards it **unchanged** to your own server or any RTMP
 address, so the Falcon can be one camera in a multi-camera production.
 
@@ -84,7 +87,8 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
 
 - **Connection status** at a glance: connected or not, and how: via the Falcon's own hotspot,
   a shared Wi-Fi (router at the pitch) or the phone's hotspot. One **Connect** button finds the
-  Falcon. Shows firmware, battery, sport mode, SD card and recording state.
+  Falcon: Bluetooth tells the app which Falcon is nearby, and a search of the network finds its
+  address. Shows firmware, battery, sport mode, SD card and recording state.
 - **Live**: in-app preview; sport mode (the list comes from the Falcon); SD-card recording
   (record, pause, resume, stop); send the picture live without re-encoding:
   - to broadcast-control / MediaMTX over SRT (own camera slot), or any RTMP/SRT URL
@@ -101,19 +105,21 @@ Not supported: the Falcon's AI boxes. Firmware 6.2.1 sends only video and audio 
 
 ## Install
 
-1. Download `chameleon-stream-<version>.apk` from the
-   [latest release](https://github.com/bullemer/chameleon-stream/releases/latest).
+1. Download `chamelcon-<version>.apk` from the
+   [latest release](https://github.com/bullemer/chamelcon/releases/latest).
 2. Open it on the phone and allow installs from that source.
 3. Grant camera, microphone, Bluetooth and notification permissions on first start.
 
+Coming from Chameleon Stream (0.16 or older)? Chamelcon installs as a separate app with a new
+app id. Enter your stream target again, then uninstall the old app.
+
 Requires Android 8.0 (API 26) or newer. Tested on a Pixel 8, a Xiaomi 14T and (Falcon) a
-Galaxy S25 Ultra with Android 16. Android 16 shows a warning for debug builds that the SRT
-library is not 16 KB page aligned; on phones with 4 KB pages (most phones today) this has no effect.
+Galaxy S25 Ultra with Android 16.
 
 ## Quick start
 
 1. **Close the XbotGo app.** The gimbal accepts only one Bluetooth connection.
-2. Mount the phone, switch the Chameleon on, open Chameleon Stream.
+2. Mount the phone, switch the Chameleon on, open Chamelcon.
 3. Tap **Connect gimbal**, choose the sport mode, then tap **Start tracking**.
 4. Enter a stream target:
    - **SRT**: server address and camera slot (`cam1` to `cam6`), or paste a full `srt://…` link
@@ -126,10 +132,12 @@ quickly.
 ### Falcon
 
 1. Switch the Falcon on. Close the XbotGo app (the Falcon serves one controller at a time).
-2. Connect the phone to the Falcon's hotspot (`Xbt-F-…`, the same network the XbotGo app
-   uses), open Chameleon Stream, choose **XbotGo Falcon**, tap **Connect**.
+2. First time: connect the phone to the Falcon's hotspot (`Xbt-F-…`, the same network the
+   XbotGo app uses), open Chamelcon, choose **XbotGo Falcon**, tap **Connect**.
 3. Optional, recommended at the pitch: **Setup → Add Wi-Fi network …** puts the Falcon on your
    router or the phone's hotspot. Then connect the phone to the same network and tap **Connect**.
+   From then on the phone does not need the Falcon's hotspot: with Bluetooth on, **Connect**
+   recognises the Falcon and finds it on the shared network.
 4. **Live**: pick the quality, set the destination under **Setup**, tap **Start sending**.
 
 ## Remote control
@@ -146,8 +154,8 @@ receiver works without the dashboard.
 ## Build from source
 
 ```bash
-git clone https://github.com/bullemer/chameleon-stream.git
-cd chameleon-stream
+git clone https://github.com/bullemer/chamelcon.git
+cd chamelcon
 ./gradlew assembleRelease          # JDK 17, Android SDK path in local.properties
 adb install -r app/build/outputs/apk/release/app-release.apk
 ./gradlew testDebugUnitTest        # unit tests
@@ -173,8 +181,8 @@ AA 55 | len (u16 LE, payload+1) | cmd | payload | CRC-16/XMODEM (LE, over all by
 | `q` (rx) | zoom target, int32 LE ÷ 1000 |
 | `x` (rx) | debug text (includes current tilt) |
 
-Full details are in [`Protocol.kt`](app/src/main/java/de/xbg/chameleonstream/Protocol.kt) and
-[`GimbalBle.kt`](app/src/main/java/de/xbg/chameleonstream/GimbalBle.kt).
+Full details are in [`Protocol.kt`](app/src/main/java/de/xbg/chamelcon/Protocol.kt) and
+[`GimbalBle.kt`](app/src/main/java/de/xbg/chamelcon/GimbalBle.kt).
 
 ## Falcon protocol (short version)
 
@@ -188,8 +196,12 @@ address, an SRT port and a bitrate ladder) under `capture/<falcon-id>/<controlle
 Falcon then connects to the phone as an SRT caller and sends one RTP packet per SRT message:
 H.264 with a small non-standard prefix, AAC audio. The SD card is served over HTTP (port 80).
 
-Details are in the [`falcon`](app/src/main/java/de/xbg/chameleonstream/falcon) package, starting
-with [`FalconProtocol.kt`](app/src/main/java/de/xbg/chameleonstream/falcon/FalconProtocol.kt).
+Discovery: the Falcon advertises over Bluetooth LE with its id (`Xbt-F-…`, also its hotspot
+name) as local name and in the manufacturer data. The advertisement does not carry its address
+on a router, so the app searches the local network for the MQTT port.
+
+Details are in the [`falcon`](app/src/main/java/de/xbg/chamelcon/falcon) package, starting
+with [`FalconProtocol.kt`](app/src/main/java/de/xbg/chamelcon/falcon/FalconProtocol.kt).
 
 ## Status
 

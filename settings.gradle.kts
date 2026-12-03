@@ -15,5 +15,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ChameleonStream"
+rootProject.name = "Chamelcon"
 include(":app")

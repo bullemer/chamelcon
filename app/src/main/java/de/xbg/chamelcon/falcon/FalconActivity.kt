@@ -1,0 +1,271 @@
+package de.xbg.chamelcon.falcon
+
+import android.Manifest
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlin.concurrent.thread
+
+/**
+ * Falcon screen. Hosts the status bar (always visible: connected or not, and over which path:
+ * Falcon hotspot, shared Wi-Fi, this phone's hotspot; firmware, battery, sport mode, SD card,
+ * recording, live stream) and four tabs:
+ *   Live        [FalconLiveTab]        preview, sport mode, SD-card recording, live sending
+ *   Recordings  [FalconRecordingsTab]  files on the SD card over Wi-Fi
+ *   Pitch       [FalconPitchTab]       pitch boundary
+ *   Setup       [FalconSetupTab]       address/id, destination, Wi-Fi of the Falcon
+ * This class owns the control connection ([FalconControl]) and finding the Falcon ("Connect").
+ */
+class FalconActivity : AppCompatActivity(), FalconHost {
+    override val activity get() = this
+    override val prefs: SharedPreferences by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    override val net by lazy { FalconNet(this) }
+    override val ui by lazy { FalconUi(this) }
+    private val handler = Handler(Looper.getMainLooper())
+
+    private lateinit var dot: View
+    private lateinit var connLine: TextView
+    private lateinit var infoLine: TextView
+    private lateinit var stateLine: TextView
+    private lateinit var connectBtn: Button
+    private val tabButtons = LinkedHashMap<String, Button>()
+
+    private lateinit var live: FalconLiveTab
+    private lateinit var recordings: FalconRecordingsTab
+    private lateinit var pitch: FalconPitchTab
+    private lateinit var setup: FalconSetupTab
+    private lateinit var tabs: Map<String, FalconTab>
+    private var currentTab = ""
+
+    override var control: FalconControl? = null; private set
+    private var path: FalconNet.Path? = null
+    private var wasConnected = false
+    private var searching = false
+
+    override val address get() = setup.address
+    override val falconId get() = setup.falconId
+    override fun outputTarget() = setup.outputTarget()
+    override fun outputProblem() = setup.outputProblem()
+    override fun outputSummary() = setup.summary()
+    override fun saveSettings() { setup.save() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "Falcon"
+        supportActionBar?.hide()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(buildUi())
+        showTab(prefs.getString("falconTab", "Live") ?: "Live")
+        // Back = "Change": refuses while sending instead of silently ending the stream.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = backToHome()
+        })
+        // Location: Wi-Fi name (which path, id on the Falcon hotspot). Bluetooth scan: find the Falcon id.
+        val wanted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, FalconBle.permission()).distinct()
+            .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isNotEmpty()) ActivityCompat.requestPermissions(this, wanted.toTypedArray(), REQ_PERMISSIONS)
+    }
+
+    override fun onStart() { super.onStart(); restartControl() }
+    override fun onResume() { super.onResume(); render() }
+
+    override fun onStop() {
+        setup.save()  // entries typed under Setup must survive leaving the app
+        // An unfinished pitch setup would leave the Falcon in setup mode.
+        if (pitch.editing) pitch.cancel()
+        // Without live sending nothing needs to run in the background.
+        live.onScreenStopped()
+        if (!live.sending) { control?.stop(); control = null }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        live.shutdown()
+        control?.stop(); control = null
+        super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PERMISSIONS) restartControl()
+    }
+
+    // ---------------------------------------------------------------- layout
+    private fun buildUi(): View {
+        val root = ui.column().apply { setBackgroundColor(Color.parseColor("#111111")); setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0) }
+
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(ui.label("XbotGo Falcon", bold = true, size = 20f).apply { setPadding(0, 0, 0, 0) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(ui.button("Change") { backToHome() })
+        })
+
+        val bar = ui.column().apply {
+            setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+            background = GradientDrawable().apply { cornerRadius = ui.dp(10).toFloat(); setColor(Color.parseColor("#1C1C1C")) }
+        }
+        dot = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.GRAY) } }
+        connLine = TextView(this).apply { textSize = 16f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD) }
+        connectBtn = ui.button("Connect") { connect() }
+        bar.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(dot, LinearLayout.LayoutParams(ui.dp(14), ui.dp(14)).apply { marginEnd = ui.dp(10) })
+            addView(connLine, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(connectBtn)
+        })
+        infoLine = TextView(this).apply { textSize = 13f; setTextColor(Color.parseColor("#BDBDBD")) }
+        stateLine = TextView(this).apply { textSize = 13f; setTextColor(Color.parseColor("#80CBC4")) }
+        bar.addView(infoLine); bar.addView(stateLine)
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) })
+
+        // Setup first: the other tabs read address and destination from it.
+        setup = FalconSetupTab(this); live = FalconLiveTab(this); recordings = FalconRecordingsTab(this); pitch = FalconPitchTab(this)
+        tabs = linkedMapOf("Live" to live, "Recordings" to recordings, "Pitch" to pitch, "Setup" to setup)
+
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(6), 0, ui.dp(2)) }
+        val content = ui.column().apply { setPadding(0, 0, 0, ui.dp(24)) }  // the tab panels, one visible at a time
+        tabs.forEach { (name, tab) ->
+            val b = ui.button(name) { showTab(name) }
+            tabButtons[name] = b
+            tabRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            content.addView(tab.view)
+        }
+        root.addView(tabRow)
+        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(ui.dp(16) + b.left, ui.dp(8) + b.top, ui.dp(16) + b.right, b.bottom); insets
+        }
+        return root
+    }
+
+    override fun showTab(name: String) {
+        val tab = tabs[name] ?: return
+        val previous = tabs[currentTab]
+        currentTab = name
+        tabs.forEach { (n, t) -> t.view.visibility = if (n == name) View.VISIBLE else View.GONE }
+        tabButtons.forEach { (n, b) -> b.alpha = if (n == name) 1f else 0.55f; b.setTypeface(null, if (n == name) Typeface.BOLD else Typeface.NORMAL) }
+        prefs.edit().putString("falconTab", name).apply()
+        if (previous != null && previous !== tab) previous.onHidden()
+        tab.onShown()
+    }
+
+    private fun backToHome() {
+        if (live.sending) { live.setStatus("Stop sending first"); showTab("Live"); return }
+        setup.save()
+        if (isTaskRoot) startActivity(Intent(this, de.xbg.chamelcon.HomeActivity::class.java))
+        finish()
+    }
+
+    /** Runs on the UI thread unless the screen is gone (a dialog shown then would crash). */
+    override fun post(f: () -> Unit) { handler.post { if (!isFinishing && !isDestroyed) f() } }
+
+    override fun bg(onError: (String) -> Unit, work: () -> Unit) {
+        thread(name = "falcon-ui") { runCatching(work).onFailure { e -> post { onError(e.message ?: e.javaClass.simpleName) } } }
+    }
+
+    // ---------------------------------------------------------------- connection + status bar
+    private fun restartControl() {
+        control?.stop(); control = null
+        val h = address
+        if (h.isEmpty()) { render(); return }
+        val p = net.pathTo(h)
+        path = p
+        control = FalconControl(h, p.socketFactory) { post { render() } }.also { it.start() }
+        render()
+    }
+
+    override fun render() {
+        val s = control?.state
+        val connected = s?.connected == true
+        (dot.background as GradientDrawable).setColor(Color.parseColor(if (connected) "#43A047" else "#E53935"))
+        if (!searching) connLine.text = when {
+            connected -> "Connected ${path?.text ?: ""}"
+            control == null -> "Not connected"
+            else -> "Not connected — tap Connect"
+        }
+        connectBtn.text = if (connected) "Reconnect" else "Connect"
+        connectBtn.isEnabled = !searching
+        infoLine.text = listOfNotNull(
+            falconId.ifEmpty { null }, address.ifEmpty { null },
+            s?.firmware?.let { "firmware $it" },
+            s?.battery?.let { "battery ${it.percent}%" + if (it.charging) " (charging)" else "" },
+        ).joinToString(" · ").ifEmpty { "No Falcon set up yet" }
+        val rec = s?.record
+        stateLine.text = if (!connected) (s?.error?.let { "Last error: $it" } ?: "") else listOfNotNull(
+            s?.modes?.let { "Mode: ${FalconStatus.modeLabel(it.current)}" },
+            when (s?.sdPresent) { true -> "SD card OK"; false -> "no SD card"; null -> null },
+            rec?.let { it.state.label + (FalconStatus.recordError(it.errorCode)?.let { e -> " ($e)" } ?: "") },
+            when { live.sending -> "sending live"; live.pulling -> "preview on"; s?.streaming == true -> "streaming to another app"; else -> null },
+        ).joinToString(" · ")
+
+        tabs.values.forEach { it.render() }
+        // Tabs opened before the connection was up show their data once it is.
+        if (connected != wasConnected) { wasConnected = connected; if (connected) tabs[currentTab]?.onConnected() }
+    }
+
+    /**
+     * Finds the Falcon. On its hotspot the address and id are known. Otherwise Bluetooth tells
+     * which Falcon is nearby (its id), and the address comes from a known one or a network scan.
+     */
+    private fun connect() {
+        setup.save()
+        val ssidId = FalconProtocol.idFromSsid(net.ssid())
+        if (ssidId != null) {  // phone sits on a Falcon hotspot
+            setup.falconId = ssidId; setup.address = FalconProtocol.DEFAULT_HOST; setup.save(); restartControl(); return
+        }
+        searching = true
+        connLine.text = "Looking for the Falcon …"
+        render()
+        val entered = falconId
+        bg({ searching = false; render(); connLine.text = "Search failed: $it" }) {
+            val seen = FalconBle.scan(this)  // null: Bluetooth off or not allowed
+            val nearby = seen?.map { it.advert.id }.orEmpty()
+            // Keep an entered id (the Falcon may be out of Bluetooth range); otherwise take the nearest one.
+            val id = entered.takeIf(FalconProtocol::isFalconId) ?: nearby.firstOrNull()
+            if (id == null) {
+                post {
+                    searching = false; render()
+                    connLine.text = if (seen == null) "Unknown Falcon: turn Bluetooth on and allow it, or join the Falcon's hotspot (Xbt-F-…) once"
+                        else "No Falcon found nearby. Is it switched on?"
+                }
+                return@bg
+            }
+            post { if (setup.falconId != id) { setup.falconId = id; setup.save() } }
+            val found = FalconFinder(net, prefs).find(id) { msg -> post { connLine.text = msg } }
+            post {
+                searching = false
+                if (found != null) { setup.address = found; setup.save(); restartControl(); return@post }
+                render()
+                connLine.text = when {
+                    id in nearby -> "Falcon $id is on, but not on this network: join its hotspot, then add this Wi-Fi under Setup"
+                    nearby.isNotEmpty() -> "Falcon $id not found. Bluetooth sees ${nearby.joinToString()}: enter that id under Setup if it is yours"
+                    else -> "Falcon $id not found. Is it on, and on the same Wi-Fi or this phone's hotspot?"
+                }
+            }
+        }
+    }
+
+    companion object { private const val REQ_PERMISSIONS = 41 }
+}
