@@ -5,8 +5,9 @@
 <h1 align="center">Chameleon Stream</h1>
 
 <p align="center">
-  A small Android app that lets an <b>XbotGo Chameleon</b> gimbal track the game<br>
-  while your phone streams it live over <b>SRT, RTMP or RTSP</b>.
+  A small Android app for live streaming with XbotGo cameras:<br>
+  the <b>Chameleon</b> gimbal tracks while your phone streams, or the <b>Falcon</b> films<br>
+  and your phone forwards its picture, over <b>SRT, RTMP or RTSP</b>.
 </p>
 
 <p align="center">
@@ -15,8 +16,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-> **Unofficial.** Not affiliated with or endorsed by XbotGo. The gimbal protocol was worked out
-> from Bluetooth captures of the official app. Use it at your own risk.
+> **Unofficial.** Not affiliated with or endorsed by XbotGo. The protocols were worked out
+> from captures of the official app and the devices' own traffic. Use it at your own risk.
+
+<p align="center">
+  <img src="docs/screenshots/start-screen.png" width="32%" alt="Start screen: choose Chameleon gimbal, XbotGo Falcon or phone camera">
+  <img src="docs/screenshots/falcon-live.png" width="32%" alt="Falcon screen: connection status, sport mode, SD-card recording">
+  <img src="docs/screenshots/phone-camera.png" width="32%" alt="Phone camera screen: tripod or handheld">
+</p>
+<p align="center"><sub>Network names and addresses in the screenshots are placeholders.</sub></p>
 
 ---
 
@@ -28,7 +36,21 @@ platforms. Chameleon Stream does one thing: **gimbal tracks, phone streams to an
 choose**, such as your own MediaMTX/OBS/vMix server, YouTube or Twitch over RTMP, or a
 production switcher over SRT.
 
-## Features
+The **Falcon** films on its own (two cameras, on-device tracking). Chameleon Stream connects to it
+over Wi-Fi, takes its live picture and forwards it **unchanged** to your own server or any RTMP
+address, so the Falcon can be one camera in a multi-camera production.
+
+## Three ways to use it
+
+The app starts with a choice:
+
+| Choice | What films | What the phone does |
+|---|---|---|
+| **Chameleon gimbal** | the phone, on the Chameleon | streams; the gimbal tracks |
+| **XbotGo Falcon** | the Falcon | controls it and forwards its stream |
+| **Phone camera** | the phone, on a tripod or handheld | streams |
+
+## Features (Chameleon and phone camera)
 
 - **On-device tracking control**: connect over Bluetooth, choose a sport mode, start or stop tracking.
   Football 11v11 is the default and verified. The other modes come from the official app's
@@ -56,6 +78,27 @@ production switcher over SRT.
 - **Optional dashboard link** (SRT mode): long-polls a control server for tally (ON AIR frame,
   badge, vibration), remote zoom, remote start/stop and stream settings. See [Remote control](#remote-control).
 
+## Features (XbotGo Falcon)
+
+Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
+
+- **Connection status** at a glance: connected or not, and how: via the Falcon's own hotspot,
+  a shared Wi-Fi (router at the pitch) or the phone's hotspot. One **Connect** button finds the
+  Falcon. Shows firmware, battery, sport mode, SD card and recording state.
+- **Live**: in-app preview; sport mode (the list comes from the Falcon); SD-card recording
+  (record, pause, resume, stop); send the picture live without re-encoding:
+  - to broadcast-control / MediaMTX over SRT (own camera slot), or any RTMP/SRT URL
+  - resolution and bitrate chosen in the app (1080p 8 Mbit/s down to 360p); the Falcon encodes,
+    the phone only forwards, so there is no extra delay or quality loss
+  - keeps sending with the screen off
+- **Recordings**: the SD card over Wi-Fi: play, download to the phone, delete.
+- **Pitch**: set the boundary the Falcon tracks in. The Falcon takes three photos; you tap the
+  corners and the halfway line, and the app saves them as camera angles.
+- **Falcon on Wi-Fi**: list of the networks the Falcon sees, password dialog, saved networks
+  with "Forget". The Falcon keeps its own hotspot as a fallback.
+
+Not supported: the Falcon's AI boxes. Firmware 6.2.1 sends only video and audio to the phone.
+
 ## Install
 
 1. Download `chameleon-stream-<version>.apk` from the
@@ -63,7 +106,9 @@ production switcher over SRT.
 2. Open it on the phone and allow installs from that source.
 3. Grant camera, microphone, Bluetooth and notification permissions on first start.
 
-Requires Android 8.0 (API 26) or newer. Tested on a Pixel 8 and a Xiaomi 14T.
+Requires Android 8.0 (API 26) or newer. Tested on a Pixel 8, a Xiaomi 14T and (Falcon) a
+Galaxy S25 Ultra with Android 16. Android 16 shows a warning for debug builds that the SRT
+library is not 16 KB page aligned; on phones with 4 KB pages (most phones today) this has no effect.
 
 ## Quick start
 
@@ -77,6 +122,15 @@ Requires Android 8.0 (API 26) or newer. Tested on a Pixel 8 and a Xiaomi 14T.
 
 Keep the phone plugged in for full matches. 1080p streaming plus tracking drains a battery
 quickly.
+
+### Falcon
+
+1. Switch the Falcon on. Close the XbotGo app (the Falcon serves one controller at a time).
+2. Connect the phone to the Falcon's hotspot (`Xbt-F-…`, the same network the XbotGo app
+   uses), open Chameleon Stream, choose **XbotGo Falcon**, tap **Connect**.
+3. Optional, recommended at the pitch: **Setup → Add Wi-Fi network …** puts the Falcon on your
+   router or the phone's hotspot. Then connect the phone to the same network and tap **Connect**.
+4. **Live**: pick the quality, set the destination under **Setup**, tap **Start sending**.
 
 ## Remote control
 
@@ -122,11 +176,28 @@ AA 55 | len (u16 LE, payload+1) | cmd | payload | CRC-16/XMODEM (LE, over all by
 Full details are in [`Protocol.kt`](app/src/main/java/de/xbg/chameleonstream/Protocol.kt) and
 [`GimbalBle.kt`](app/src/main/java/de/xbg/chameleonstream/GimbalBle.kt).
 
+## Falcon protocol (short version)
+
+Control runs over the Falcon's own MQTT broker (port 1883, no login). Short topic codes such
+as `AZR`→`AZA` (firmware version), `BPR`→`BPA` (sport modes), `AVR` (set mode), `ALR` (record),
+`ULWSR`/`ULWCR` (scan/join Wi-Fi; the password is sent Base64-encoded) and JSON topics for the
+pitch boundary (`ElecFence…`).
+
+The live picture: the phone sends `_connect` and `_startPushStream` (a protobuf with its own
+address, an SRT port and a bitrate ladder) under `capture/<falcon-id>/<controller-id>/`. The
+Falcon then connects to the phone as an SRT caller and sends one RTP packet per SRT message:
+H.264 with a small non-standard prefix, AAC audio. The SD card is served over HTTP (port 80).
+
+Details are in the [`falcon`](app/src/main/java/de/xbg/chameleonstream/falcon) package, starting
+with [`FalconProtocol.kt`](app/src/main/java/de/xbg/chameleonstream/falcon/FalconProtocol.kt).
+
 ## Status
 
 Personal project, used at real matches. Football 11v11 is the only mode tested on a real
-Chameleon. Reports for other modes and firmware versions are welcome as issues.
+Chameleon. Falcon support is new: live preview, sending, sport modes, pitch scan and the Wi-Fi
+list are tested on a Falcon with firmware 6.2.1; SD-card recording and the Recordings tab are
+not tested yet. Reports for other modes and firmware versions are welcome as issues.
 
 ## License
 
-[MIT](LICENSE). XbotGo and Chameleon are trademarks of their respective owner.
+[MIT](LICENSE). XbotGo, Chameleon and Falcon are trademarks of their respective owner.
