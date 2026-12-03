@@ -7,7 +7,8 @@
 <p align="center">
   <b>Cham</b>eleon + Fal<b>con</b>: a small Android app for live streaming with XbotGo cameras:<br>
   the <b>Chameleon</b> gimbal tracks while your phone streams, or the <b>Falcon</b> films<br>
-  and your phone forwards its picture, over <b>SRT, RTMP or RTSP</b>.
+  and your phone forwards its picture: to <b>YouTube, Facebook, Twitch</b> or your own server<br>
+  (SRT, RTMP, RTSP), with optional <b>recording to your own cloud storage</b>.
 </p>
 
 <p align="center">
@@ -35,13 +36,14 @@
 
 The Chameleon does its player tracking on the device itself. The phone only has to tell it to
 start and then point the camera. The official app records or streams to a fixed set of
-platforms. Chamelcon does one thing: **gimbal tracks, phone streams to any URL you
-choose**, such as your own MediaMTX/OBS/vMix server, YouTube or Twitch over RTMP, or a
+platforms. Chamelcon does one thing: **gimbal tracks, phone streams where you choose**:
+YouTube, Facebook or Twitch with just a stream key, your own MediaMTX/OBS/vMix server, or a
 production switcher over SRT.
 
 The **Falcon** films on its own (two cameras, on-device tracking). Chamelcon connects to it
-over Wi-Fi, takes its live picture and forwards it **unchanged** to your own server or any RTMP
-address, so the Falcon can be one camera in a multi-camera production.
+over Wi-Fi, takes its live picture and forwards it **unchanged** to your own server, YouTube,
+Facebook or Twitch, so the Falcon can be one camera in a multi-camera production or stream on
+its own.
 
 ## Three ways to use it
 
@@ -53,6 +55,44 @@ The app starts with a choice:
 | **XbotGo Falcon** | the Falcon | controls it and forwards its stream |
 | **Phone camera** | the phone, on a tripod or handheld | streams |
 
+## Live platforms (all three ways)
+
+Pick **YouTube**, **Facebook** or **Twitch** and paste the stream key from the platform's
+dashboard. The app adds the platform's server and always uses the encrypted connection (RTMPS).
+
+| Platform | Where the key is | Note |
+|---|---|---|
+| YouTube | YouTube Studio → Create → Go live → Stream | up to 1080p |
+| Facebook | Live video → Streaming software | 1080p 30 fps, keep it near 6 Mbit/s or less |
+| Twitch | Creator Dashboard → Settings → Stream | 6 Mbit/s or less |
+| Other | any `rtmp://`, `rtmps://` or `srt://` address | the phone-camera screens also take `rtsp://` |
+
+- Keys are stored encrypted on the phone (Android Keystore) and shared by all screens: enter each once.
+- The key never appears in the status line or the notification.
+- One live destination at a time. To reach several platforms at once, send to
+  [Matchday Control Center](https://github.com/bullemer/matchday-control-center) and restream from there.
+- These platforms take H.264; H.265 stays an SRT option.
+
+Signing in to a platform instead of pasting a key is planned, not built yet.
+
+## Cloud recording (all three ways)
+
+While a live stream runs, the app can also record it and upload it to **your own bucket**.
+
+- **Storage**: anything S3-compatible: Amazon S3, Google Cloud Storage (HMAC key), Cloudflare R2,
+  Backblaze B2, Wasabi, or your own MinIO/Garage server. **Save + test** checks the bucket.
+- **Recording**: the stream itself is saved as MP4 pieces of 2 to 15 minutes, in the same quality,
+  without a second encoder. Every piece plays on its own. Recording runs even when the live
+  destination is unreachable.
+- **Upload**: during the stream, only on Wi-Fi, or after the stream. Uploads run in the background,
+  survive an app restart and resume a piece where they stopped. Phone copies are deleted after
+  upload unless you choose to keep them. Recording stops by itself when storage runs low.
+- **Layout in the bucket**: `<folder>/<date>/<date_time_mode>/part-001.mp4`, `part-002.mp4`, …
+- Access keys are stored encrypted on the phone. Use a key that may only write to that bucket.
+
+Uploading during the stream shares the phone's upload with the live stream. On a weak
+connection choose "after the stream" or "only on Wi-Fi".
+
 ## Features (Chameleon and phone camera)
 
 - **On-device tracking control**: connect over Bluetooth, choose a sport mode, start or stop tracking.
@@ -63,7 +103,7 @@ The app starts with a choice:
 - **Manual aim**: hold-to-move pan/tilt buttons. A tilt you set during tracking is remembered
   and restored each time tracking starts.
 - **Streaming** via [RootEncoder](https://github.com/pedroSG94/RootEncoder):
-  - SRT (with AES passphrase), RTMP, RTSP
+  - SRT (with AES passphrase), RTMP/RTMPS, RTSP; YouTube, Facebook and Twitch by stream key
   - H.264, or H.265 over SRT (about 40 % less bitrate)
   - 480p to 2160p at 30 fps, keyframe every second
 - **Built for matchdays**:
@@ -89,10 +129,13 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   a shared Wi-Fi (router at the pitch) or the phone's hotspot. One **Connect** button finds the
   Falcon: Bluetooth tells the app which Falcon is nearby, and a search of the network finds its
   address. Shows firmware, battery, sport mode, SD card and recording state.
+- **Falcon hotspot without the XbotGo app**: Setup shows the hotspot's name and password, and
+  **Join Falcon hotspot** connects the app to it directly (Android 10+, Android asks once). Only
+  Chamelcon uses that connection; mobile data stays available for sending to the internet.
 - **Live**: in-app preview; sport mode (the list comes from the Falcon); SD-card recording
   (record, pause, resume, stop); send the picture live without re-encoding:
   - to [Matchday Control Center](https://github.com/bullemer/matchday-control-center) (broadcast-control) or any MediaMTX over SRT (own
-    camera slot), or any RTMP/SRT URL
+    camera slot), to YouTube, Facebook or Twitch by stream key, or any RTMP/SRT URL
   - resolution and bitrate chosen in the app (1080p 8 Mbit/s down to 360p); the Falcon encodes,
     the phone only forwards, so there is no extra delay or quality loss
   - keeps sending with the screen off
@@ -124,8 +167,9 @@ Galaxy S25 Ultra with Android 16.
 3. Tap **Connect gimbal**, choose the sport mode, then tap **Start tracking**.
 4. Enter a stream target:
    - **SRT**: server address and camera slot (`cam1` to `cam6`), or paste a full `srt://…` link
-   - **URL**: e.g. `rtmp://a.rtmp.youtube.com/live2/<stream-key>`
-5. Tap **Start stream**.
+   - **YouTube · Twitch · URL**: pick the platform and paste its stream key, or enter a full URL
+5. Optional: tick **Also record to the cloud** (bucket settings under **Cloud …**).
+6. Tap **Start stream**.
 
 Keep the phone plugged in for full matches. 1080p streaming plus tracking drains a battery
 quickly.
@@ -133,8 +177,10 @@ quickly.
 ### Falcon
 
 1. Switch the Falcon on. Close the XbotGo app (the Falcon serves one controller at a time).
-2. First time: connect the phone to the Falcon's hotspot (`Xbt-F-…`, the same network the
-   XbotGo app uses), open Chamelcon, choose **XbotGo Falcon**, tap **Connect**.
+2. First time: open Chamelcon, choose **XbotGo Falcon**, tap **Connect**. If the Falcon is not
+   on a network the phone is on, the app offers to join the Falcon's hotspot (`Xbt-F-…`); the
+   button is also under **Setup → Falcon hotspot**. On Android 8 or 9 join the hotspot in the
+   Wi-Fi settings with the password shown there.
 3. Optional, recommended at the pitch: **Setup → Add Wi-Fi network …** puts the Falcon on your
    router or the phone's hotspot. Then connect the phone to the same network and tap **Connect**.
    From then on the phone does not need the Falcon's hotspot: with Bluetooth on, **Connect**
@@ -199,7 +245,13 @@ pitch boundary (`ElecFence…`).
 The live picture: the phone sends `_connect` and `_startPushStream` (a protobuf with its own
 address, an SRT port and a bitrate ladder) under `capture/<falcon-id>/<controller-id>/`. The
 Falcon then connects to the phone as an SRT caller and sends one RTP packet per SRT message:
-H.264 with a small non-standard prefix, AAC audio. The SD card is served over HTTP (port 80).
+H.264 with a small non-standard prefix, and AAC audio with several frames per packet, each
+behind its own small header (length, timestamp). The SD card is served over HTTP (port 80).
+
+Hotspot: every Falcon has its own network name (`Xbt-F-` plus six hex digits derived from the
+unit) and a fixed WPA2 password derived from that name (first 11 hex digits of
+SHA-256(name + a fixed salt)). The firmware sets it on every start and the official app
+computes it the same way, so it cannot be changed.
 
 Discovery: the Falcon advertises over Bluetooth LE with its id (`Xbt-F-…`, also its hotspot
 name) as local name and in the manufacturer data. The advertisement does not carry its address
@@ -212,8 +264,16 @@ with [`FalconProtocol.kt`](app/src/main/java/de/xbg/chamelcon/falcon/FalconProto
 
 Personal project, used at real matches. Football 11v11 is the only mode tested on a real
 Chameleon. Falcon support is new: live preview, sending, sport modes, pitch scan and the Wi-Fi
-list are tested on a Falcon with firmware 6.2.1; SD-card recording and the Recordings tab are
-not tested yet. Reports for other modes and firmware versions are welcome as issues.
+list are tested on a Falcon with firmware 6.2.1; SD-card recording, the Recordings tab and
+joining the Falcon hotspot from the app are not tested yet.
+
+New in 0.19: stream keys and cloud recording. Recording and upload are tested with the phone
+camera and the Falcon against a self-hosted S3 server; the platform servers are checked for
+reachability, but a full broadcast with a real YouTube, Facebook or Twitch key and uploads to
+Amazon S3, Google Cloud Storage and Cloudflare R2 still wait for their first real use. Falcon
+audio was broken in earlier versions (every frame undecodable) and is fixed in 0.19.
+
+Reports for other modes, firmware versions, platforms and storage providers are welcome as issues.
 
 ## License
 
