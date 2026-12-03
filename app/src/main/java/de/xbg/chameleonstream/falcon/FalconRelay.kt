@@ -26,22 +26,29 @@ class FalconRelay(
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile var running = true; private set
-    @Volatile private var infoSet = false
+    private var sentSps: ByteArray? = null
+    private var sentPps: ByteArray? = null
     @Volatile private var connected = false
     @Volatile private var started = false
     private var baseMs = 0L
     var sentFrames = 0L; private set
-    var sentBytes = 0L; private set
 
     override fun onVideo(nals: List<ByteArray>, keyFrame: Boolean, ptsMs: Long, sps: ByteArray?, pps: ByteArray?) {
         if (!running) return
-        if (!infoSet && sps != null && pps != null) {
-            infoSet = true
+        // First SPS/PPS: configure and connect. A changed SPS/PPS (the Falcon stepped to another
+        // level of its bitrate ladder, e.g. 1080p -> 720p) must reach the output too, or the
+        // receiver decodes the new frames with the old parameters.
+        if (keyFrame && sps != null && pps != null && !(sps.contentEquals(sentSps) && pps.contentEquals(sentPps))) {
+            val first = sentSps == null
+            sentSps = sps; sentPps = pps
             val s = ByteBuffer.wrap(START + sps); val p = ByteBuffer.wrap(START + pps)
-            srt?.apply { setVideoInfo(s, p, null); setAudioInfo(48_000, true); setReTries(1000) }
-            rtmp?.apply { setVideoInfo(s, p, null); setAudioInfo(48_000, true); setVideoResolution(width, height); setFps(30); setReTries(1000) }
-            onStatus("Connecting output …")
-            connect()
+            srt?.setVideoInfo(s, p, null); rtmp?.setVideoInfo(s, p, null)
+            if (first) {
+                srt?.setAudioInfo(48_000, true)
+                rtmp?.apply { setAudioInfo(48_000, true); setVideoResolution(width, height); setFps(30) }
+                onStatus("Connecting output …")
+                connect()
+            }
         }
         if (!connected) return
         if (!started) { if (!keyFrame) return; started = true; baseMs = ptsMs }
@@ -53,7 +60,7 @@ class FalconRelay(
             set(0, size, (ptsMs - baseMs) * 1000, if (keyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
         }
         srt?.sendVideo(buf, info); rtmp?.sendVideo(buf, info)
-        sentFrames++; sentBytes += size
+        sentFrames++
     }
 
     override fun onAudio(aac: ByteArray, ptsMs: Long, sampleRate: Int, channels: Int) {

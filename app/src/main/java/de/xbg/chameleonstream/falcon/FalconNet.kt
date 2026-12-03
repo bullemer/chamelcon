@@ -73,6 +73,12 @@ class FalconNet(private val ctx: Context) {
         return out
     }
 
+    /** True when [host] is an address on one of this phone's own subnets (Wi-Fi or its hotspot). */
+    fun isLocal(host: String): Boolean {
+        val target = runCatching { InetAddress.getByName(host) as? Inet4Address }.getOrNull() ?: return false
+        return subnets().any { inSubnet(target, it.localIp, it.prefixLength) }
+    }
+
     /** Classifies the path to [host]; NONE when no local subnet contains it. */
     fun pathTo(host: String): Path {
         val target = runCatching { InetAddress.getByName(host) as? Inet4Address }.getOrNull()

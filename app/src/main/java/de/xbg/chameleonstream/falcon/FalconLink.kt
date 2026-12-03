@@ -23,7 +23,9 @@ class FalconLink(host: String, socketFactory: SocketFactory? = null) : AutoClose
             isCleanSession = true
             connectionTimeout = 5
             keepAliveInterval = 15
-            isAutomaticReconnect = true
+            // No automatic reconnect: with a clean session Paho would come back without the
+            // subscriptions, i.e. connected but deaf. The owners reconnect and subscribe again.
+            isAutomaticReconnect = false
             if (socketFactory != null) this.socketFactory = socketFactory
         }
         client.timeToWait = 5000

@@ -41,51 +41,51 @@ class FalconSession(
         worker = Thread({ run() }, "falcon-session").apply { start() }
     }
 
+    /**
+     * Ends the session. Returns at once: closing the sockets unblocks the worker, which tells
+     * the Falcon and frees the port and the MQTT client (network calls must not run on the UI thread).
+     */
     fun stop() {
         running = false
-        link?.let { l ->
-            runCatching { l.publish(cap("_stopPushStream"), ByteArray(0)) }
-            runCatching { l.publish(cap("_disconnect"), ByteArray(0)) }
-        }
-        runCatching { peer?.close() }
-        runCatching { listener?.close() }
+        val p = peer; val l = listener
+        Thread({ runCatching { p?.close() }; runCatching { l?.close() } }, "falcon-session-stop").start()
         keeper?.interrupt(); worker?.interrupt()
-        runCatching { link?.close() }
-        link = null
     }
 
     private fun run() {
+        var lsock: SrtSocket? = null
+        var mq: FalconLink? = null
         try {
             Srt.startUp()
             // A previous session may still hold the port for a moment: take the next free one
             // (the port is announced to the Falcon in _startPushStream anyway).
-            var l: SrtSocket? = null
             for (port in basePort until basePort + 20) {
                 val sock = SrtSocket()
-                try { sock.setSockFlag(SockOpt.RCVSYN, true); sock.bind("0.0.0.0", port); sock.listen(1); l = sock; srtPort = port; break }
+                try { sock.setSockFlag(SockOpt.RCVSYN, true); sock.bind("0.0.0.0", port); sock.listen(1); lsock = sock; srtPort = port; break }
                 catch (e: Exception) { runCatching { sock.close() } }
             }
-            val lsock = l ?: error("no free port for the video ($basePort–${basePort + 19})")
-            listener = lsock
+            val listen = lsock ?: error("no free port for the video ($basePort–${basePort + 19})")
+            listener = listen
+            if (!running) return
             onStatus("Connecting to Falcon $falconId at $host …")
-            val mq = FalconLink(host, socketFactory)
-            link = mq
+            val m = FalconLink(host, socketFactory)
+            mq = m; link = m
+            if (!running) return
             val connack = CountDownLatch(1)
-            mq.subscribe(FalconProtocol.monitorTopic(controller, falconId, "#")) { t, _ ->
+            m.subscribe(FalconProtocol.monitorTopic(controller, falconId, "#")) { t, _ ->
                 if (t.endsWith("/_connack")) connack.countDown()
             }
-            mq.publish(cap("_connect"), FalconProtocol.CONNECT_PAYLOAD)
+            m.publish(cap("_connect"), FalconProtocol.CONNECT_PAYLOAD)
             if (!connack.await(5, TimeUnit.SECONDS)) {
-                onStatus("Falcon did not answer — check the Falcon id ($falconId) and address")
-                running = false
+                if (running) onStatus("The Falcon did not answer — is another app connected to it, or is the Falcon id ($falconId) wrong?")
                 return
             }
             keeper = Thread({ keepAlive() }, "falcon-keepalive").apply { start() }
             val buf = ByteArray(2048)
             while (running) {
-                mq.publish(cap("_startPushStream"), FalconProtocol.pullStreamParams(listOf(localIp), srtPort, levels))
+                m.publish(cap("_startPushStream"), FalconProtocol.pullStreamParams(listOf(localIp), srtPort, levels))
                 onStatus("Waiting for the Falcon's video …")
-                val accepted = runCatching { lsock.accept() }.getOrNull() ?: if (running) { Thread.sleep(1000); continue } else break
+                val accepted = runCatching { listen.accept() }.getOrNull() ?: if (running) { Thread.sleep(1000); continue } else break
                 val p = accepted.first
                 peer = p
                 runCatching { p.setSockFlag(SockOpt.RCVTIMEO, 3000) }
@@ -103,11 +103,23 @@ class FalconSession(
                     runCatching { p.close() }
                     peer = null
                 }
-                if (running) runCatching { mq.publish(cap("_stopPushStream"), ByteArray(0)) }
+                if (running) runCatching { m.publish(cap("_stopPushStream"), ByteArray(0)) }
             }
+        } catch (_: InterruptedException) {
         } catch (e: Exception) {
             if (running) onStatus("Falcon error: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            // Always: free the Falcon (it serves one controller), the port and the MQTT client.
             running = false
+            keeper?.interrupt()
+            mq?.let { m ->
+                runCatching { m.publish(cap("_stopPushStream"), ByteArray(0)) }
+                runCatching { m.publish(cap("_disconnect"), ByteArray(0)) }
+                runCatching { m.close() }
+            }
+            runCatching { peer?.close() }; peer = null
+            runCatching { lsock?.close() }; listener = null
+            link = null
         }
     }
 

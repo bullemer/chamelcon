@@ -130,6 +130,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
         findViewById<Button>(R.id.btnChange).setOnClickListener { backToHome() }
+        // Back leads to the start screen and would end a running stream: refuse like "Change" does.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = backToHome()
+        })
 
         preview = findViewById(R.id.preview)
         url = findViewById(R.id.url)
@@ -1265,7 +1269,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     /** Back to the start screen (the stream must be stopped: it lives in this activity). */
     private fun backToHome() {
-        if (stream?.isStreaming == true) { toast("Stop the stream first"); return }
+        if (wantStream || stream?.isStreaming == true) { toast("Stop the stream first"); return }
         if (isTaskRoot) startActivity(android.content.Intent(this, HomeActivity::class.java))
         finish()
     }

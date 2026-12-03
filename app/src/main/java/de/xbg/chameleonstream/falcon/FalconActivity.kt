@@ -40,7 +40,6 @@ import de.xbg.chameleonstream.StreamService
 import de.xbg.chameleonstream.StreamTarget
 import java.io.File
 import java.net.InetSocketAddress
-import java.net.URL
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -137,6 +136,10 @@ class FalconActivity : AppCompatActivity() {
         setContentView(buildUi())
         load()
         showTab(prefs.getString("falconTab", "Live") ?: "Live")
+        // Back = "Change": refuses while sending instead of silently ending the stream.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = backToHome()
+        })
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOCATION)
         }
@@ -144,8 +147,9 @@ class FalconActivity : AppCompatActivity() {
 
     override fun onStart() { super.onStart(); restartControl() }
     override fun onStop() {
+        save()  // entries typed under Setup must survive leaving the app
         // An unfinished pitch setup would leave the Falcon in setup mode.
-        if (pitchEditing) endPitch(save = false)
+        if (pitchEditing) endPitch()
         // Without live sending nothing needs to run in the background.
         if (relay == null) { session?.stop(); session = null; control?.stop(); control = null }
         super.onStop()
@@ -153,8 +157,8 @@ class FalconActivity : AppCompatActivity() {
 
     // ================================================================ UI building blocks
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun label(t: String, bold: Boolean = false, size: Float = 14f, color: Int = Color.WHITE) = TextView(this).apply {
-        text = t; textSize = size; setTextColor(color); setPadding(0, dp(10), 0, dp(2))
+    private fun label(t: String, bold: Boolean = false, size: Float = 14f) = TextView(this).apply {
+        text = t; textSize = size; setTextColor(Color.WHITE); setPadding(0, dp(10), 0, dp(2))
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
     private fun note(t: String) = TextView(this).apply { text = t; textSize = 12f; setTextColor(Color.parseColor("#9E9E9E")) }
@@ -214,7 +218,7 @@ class FalconActivity : AppCompatActivity() {
         }
         root.addView(tabs)
 
-        val content = FrameLayoutCompat()
+        val content = column().apply { setPadding(0, 0, 0, dp(24)) }  // the tab panels, one visible at a time
         panels["Live"] = livePanel(); panels["Recordings"] = filesPanel(); panels["Pitch"] = pitchPanel(); panels["Setup"] = setupPanel()
         panels.values.forEach { content.addView(it) }
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -226,22 +230,28 @@ class FalconActivity : AppCompatActivity() {
         return root
     }
 
-    /** Simple vertical container whose children are shown one at a time. */
-    @Suppress("FunctionName")
-    private fun FrameLayoutCompat() = column().apply { setPadding(0, 0, 0, dp(24)) }
-
     private var currentTab = ""
     private fun showTab(name: String) {
         currentTab = name
         panels.forEach { (n, v) -> v.visibility = if (n == name) View.VISIBLE else View.GONE }
         // The preview belongs to the Live tab: stop it when leaving, restart when coming back.
         if (name != "Live") { previewSurfaceReady = false; detachPreview() }
-        else if (::previewView.isInitialized && previewView.holder.surface?.isValid == true) { previewSurfaceReady = true; attachPreview() }
+        else {
+            refreshSummary()  // destination may have been edited under Setup
+            if (previewView.holder.surface?.isValid == true) { previewSurfaceReady = true; attachPreview() }
+        }
         tabButtons.forEach { (n, b) -> b.alpha = if (n == name) 1f else 0.55f; b.setTypeface(null, if (n == name) Typeface.BOLD else Typeface.NORMAL) }
         prefs.edit().putString("falconTab", name).apply()
-        if (name == "Recordings" && filesBox.childCount == 0) refreshFiles()
-        if (name == "Pitch") refreshPitch()
-        if (name == "Setup") loadWifi()
+        refreshTabData()
+    }
+
+    /** Loads what the visible tab shows from the Falcon (also called when the connection comes up). */
+    private fun refreshTabData() {
+        when (currentTab) {
+            "Recordings" -> if (filesBox.childCount == 0) refreshFiles()
+            "Pitch" -> refreshPitch()
+            "Setup" -> loadWifi()
+        }
     }
 
     // ---------------------------------------------------------------- Live
@@ -338,7 +348,7 @@ class FalconActivity : AppCompatActivity() {
             skipBtn = button("Not visible") { skipPitchPoint() }
             addView(row(undoBtn, skipBtn))
             savePitchBtn = button("Save on the Falcon") { savePitch() }
-            cancelPitchBtn = button("Cancel") { endPitch(save = false) }
+            cancelPitchBtn = button("Cancel") { endPitch() }
             addView(row(savePitchBtn, cancelPitchBtn))
         }
         renderPitch()
@@ -445,32 +455,35 @@ class FalconActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun setStatus(t: String) = ui.post { status.text = t }
-    private fun bg(work: () -> Unit) = thread(name = "falcon-ui") { runCatching(work).onFailure { e -> setStatus("Error: ${e.message}") } }
+    /** Runs on the UI thread unless the screen is gone (a dialog shown then would crash). */
+    private fun post(f: () -> Unit) { ui.post { if (!isFinishing && !isDestroyed) f() } }
+    private fun setStatus(t: String) = post { status.text = t }
+    /** Background work; a failure is reported through [onError] on the UI thread (default: Live status). */
+    private fun bg(onError: (String) -> Unit = { status.text = "Error: $it" }, work: () -> Unit) =
+        thread(name = "falcon-ui") { runCatching(work).onFailure { e -> post { onError(e.message ?: e.javaClass.simpleName) } } }
+    private fun falconLink(): FalconLink { val h = host.text.toString().trim(); return FalconLink(h, net.pathTo(h).socketFactory) }
 
     // ================================================================ connection + status bar
     private fun restartControl() {
         control?.stop(); control = null
-        val h = host.text.toString().trim(); val id = falconId.text.toString().trim()
+        val h = host.text.toString().trim()
         if (h.isEmpty()) { render(); return }
         val p = net.pathTo(h)
         path = p
-        control = FalconControl(h, id, p.socketFactory) { ui.post { render() } }.also { it.start() }
+        control = FalconControl(h, p.socketFactory) { post { render() } }.also { it.start() }
         render()
     }
+
+    private var wasConnected = false
 
     private fun render() {
         val s = control?.state
         val p = path
         val id = falconId.text.toString().trim()
         val connected = s?.connected == true
-        (dot.background as GradientDrawable).setColor(Color.parseColor(when {
-            connected && s?.idOk == false -> "#FFB300"
-            connected -> "#43A047"
-            else -> "#E53935"
-        }))
+        (dot.background as GradientDrawable).setColor(Color.parseColor(if (connected) "#43A047" else "#E53935"))
+        if (connected != wasConnected) { wasConnected = connected; if (connected) refreshTabData() }
         connLine.text = when {
-            connected && s?.idOk == false -> "Connected ${p?.text ?: ""} — but the Falcon id is wrong"
             connected -> "Connected ${p?.text ?: ""}"
             control == null -> "Not connected"
             else -> "Not connected — tap Connect"
@@ -534,7 +547,7 @@ class FalconActivity : AppCompatActivity() {
         connLine.text = "Searching for $id …"
         bg {
             val found = findFalcon(id)
-            ui.post {
+            post {
                 if (found != null) { host.setText(found); save(); restartControl() }
                 else connLine.text = "Falcon $id not found. Is it on, and on the same Wi-Fi or this phone's hotspot?"
             }
@@ -561,12 +574,13 @@ class FalconActivity : AppCompatActivity() {
         // Known addresses: a firmware answer is enough (the id was checked when they were found);
         // a second _connect could disturb a running preview session.
         for (k in known) {
+            if (!net.isLocal(k)) continue  // e.g. the hotspot address while on the router: would only time out
             val p = net.pathTo(k)
             if (p.via != FalconNet.Via.NONE && runCatching { FalconLink(k, p.socketFactory).use { it.firmwareVersion() } }.getOrNull() != null) return k
         }
         for (sn in subnets) {
             val prefix = sn.localIp.hostAddress!!.substringBeforeLast('.')
-            ui.post { connLine.text = "Searching for $id in $prefix.x (${sn.path.via.label}) …" }
+            post { connLine.text = "Searching for $id in $prefix.x (${sn.path.via.label}) …" }
             val pool = Executors.newFixedThreadPool(32)
             val open = java.util.Collections.synchronizedList(ArrayList<String>())
             for (i in 1..254) pool.execute {
@@ -596,7 +610,7 @@ class FalconActivity : AppCompatActivity() {
     private fun applyMode() {
         val c = control ?: return
         val m = modeIds.getOrNull(modeSpinner.selectedItemPosition) ?: return
-        if (control?.state?.record?.state == FalconStatus.RecState.RECORDING) { setStatus("Stop recording before changing the mode"); return }
+        if (c.state.record?.state.let { it == FalconStatus.RecState.RECORDING || it == FalconStatus.RecState.PAUSED }) { setStatus("Stop recording before changing the mode"); return }
         setStatus("Setting ${FalconStatus.modeLabel(m)} …")
         bg { setStatus(if (c.setMode(m)) "Mode set: ${FalconStatus.modeLabel(m)}" else "The Falcon did not accept the mode") }
     }
@@ -616,9 +630,9 @@ class FalconActivity : AppCompatActivity() {
     private fun refreshFiles() {
         val f = files() ?: run { filesInfo.text = "Connect to the Falcon first"; return }
         filesInfo.text = "Loading …"
-        bg {
+        bg({ filesInfo.text = "Could not read the SD card: $it" }) {
             val list = f.media()
-            ui.post {
+            post {
                 filesBox.removeAllViews()
                 filesInfo.text = when {
                     list == null -> if (control?.state?.sdPresent == false) "No SD card in the Falcon." else "Could not read the SD card (no card, or not connected)."
@@ -631,7 +645,8 @@ class FalconActivity : AppCompatActivity() {
     }
 
     private fun fileRow(f: FalconFiles, e: FalconFiles.Entry) = TextView(this).apply {
-        text = "${e.path}\n${"%.1f".format(e.size / 1e6)} MB · ${e.mtime}"
+        val date = if (e.time > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(e.time)) else e.mtime
+        text = "${e.path}\n${"%.1f".format(e.size / 1e6)} MB · $date"
         textSize = 14f; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, dp(8))
         setOnClickListener {
             AlertDialog.Builder(this@FalconActivity).setTitle(e.name)
@@ -640,7 +655,7 @@ class FalconActivity : AppCompatActivity() {
                         0 -> play(f, e)
                         1 -> download(f, e)
                         2 -> AlertDialog.Builder(this@FalconActivity).setMessage("Delete ${e.name} from the Falcon's SD card?")
-                            .setPositiveButton("Delete") { _, _ -> bg { val ok = f.delete(e.path); ui.post { filesInfo.text = if (ok) "Deleted ${e.name}" else "Delete failed"; refreshFiles() } } }
+                            .setPositiveButton("Delete") { _, _ -> bg({ filesInfo.text = "Delete failed: $it" }) { val ok = f.delete(e.path); post { if (ok) refreshFiles() else filesInfo.text = "Delete failed" } } }
                             .setNegativeButton("Cancel", null).show()
                     }
                 }.show()
@@ -657,46 +672,50 @@ class FalconActivity : AppCompatActivity() {
     /** Own download (DownloadManager would use mobile data while the phone is on the Falcon hotspot). */
     private fun download(f: FalconFiles, e: FalconFiles.Entry) {
         filesInfo.text = "Downloading ${e.name} …"
-        val network = net.pathTo(host.text.toString().trim()).network
-        bg {
-            val url = URL(f.url("download", e.path))
-            val c = (network?.openConnection(url) ?: url.openConnection()) as java.net.HttpURLConnection
-            c.connectTimeout = 5000; c.readTimeout = 20000
-            val where: String
-            c.inputStream.use { input ->
+        bg({ filesInfo.text = "Download of ${e.name} failed: $it" }) {
+            val c = f.open(f.url("download", e.path), readTimeoutMs = 20000)
+            try {
+                if (c.responseCode != 200) error("the Falcon answered ${c.responseCode}")
+                val where: String
                 if (Build.VERSION.SDK_INT >= 29) {
                     val values = ContentValues().apply {
                         put(MediaStore.Downloads.DISPLAY_NAME, e.name)
                         put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Falcon")
+                        put(MediaStore.Downloads.IS_PENDING, 1)  // hidden until complete
                     }
-                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("cannot create file")
-                    contentResolver.openOutputStream(uri)!!.use { input.copyTo(it, 1 shl 16) }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("cannot create the file")
+                    try {
+                        contentResolver.openOutputStream(uri)!!.use { out -> c.inputStream.use { it.copyTo(out, 1 shl 16) } }
+                        contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                    } catch (ex: Exception) {
+                        contentResolver.delete(uri, null, null)  // no half files in Downloads
+                        throw ex
+                    }
                     where = "Downloads/Falcon/${e.name}"
                 } else {
-                    val dir = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Falcon").apply { mkdirs() }
-                    File(dir, e.name).outputStream().use { input.copyTo(it, 1 shl 16) }
-                    where = File(dir, e.name).path
+                    val file = File(File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Falcon").apply { mkdirs() }, e.name)
+                    try { file.outputStream().use { out -> c.inputStream.use { it.copyTo(out, 1 shl 16) } } }
+                    catch (ex: Exception) { file.delete(); throw ex }
+                    where = file.path
                 }
-            }
-            c.disconnect()
-            ui.post { filesInfo.text = "Saved to $where" }
+                post { filesInfo.text = "Saved to $where" }
+            } finally { c.disconnect() }
         }
     }
 
     // ================================================================ pitch
-    private fun pitchLink(): FalconLink { val h = host.text.toString().trim(); return FalconLink(h, net.pathTo(h).socketFactory) }
-
-    private fun refreshPitch() {
+    /** [note] (e.g. why a scan failed) stays in front of the boundary state. */
+    private fun refreshPitch(note: String? = null) {
         val c = control
-        if (c == null || !c.state.connected) { pitchInfo.text = "Connect to the Falcon first."; return }
+        if (c == null || !c.state.connected) { pitchInfo.text = listOfNotNull(note, "Connect to the Falcon first.").joinToString(" "); return }
         if (pitchEditing) return
-        pitchInfo.text = "Reading …"
-        bg {
-            val r = pitchLink().use { it.request("ElecFenceGetPointsReq", "ElecFenceGetPointsRsp", "{}".toByteArray()) }?.let { String(it) }
+        pitchInfo.text = note ?: "Reading …"
+        bg({ pitchInfo.text = listOfNotNull(note, "Could not read the pitch boundary: $it").joinToString(" ") }) {
+            val r = falconLink().use { it.request("ElecFenceGetPointsReq", "ElecFenceGetPointsRsp", "{}".toByteArray()) }?.let { String(it) }
             val pts = r?.let(FalconPitch::parsePoints)
-            ui.post {
+            post {
                 savedPitch = pts ?: emptyMap()
-                pitchInfo.text = when { pts == null -> "No answer from the Falcon"; pts.isEmpty() -> "No pitch boundary set on the Falcon."; else -> "Pitch boundary set (${pts.size} points)." }
+                pitchInfo.text = listOfNotNull(note, when { pts == null -> "No answer from the Falcon"; pts.isEmpty() -> "No pitch boundary set on the Falcon."; else -> "Pitch boundary set (${pts.size} points)." }).joinToString(" ")
                 if (!pitchEditing) { pitchView.points = savedPitch }
                 renderPitch()
             }
@@ -737,25 +756,24 @@ class FalconActivity : AppCompatActivity() {
         pitchPhotos = emptyList(); pitchBitmaps = emptyList()
         pitchView.points = emptyMap(); pitchView.bitmap = null
         renderPitch()
-        val h = host.text.toString().trim()
-        val network = net.pathTo(h).network
-        bg {
-            val photos = pitchLink().use { l ->
+        val web = files() ?: return
+        // On any failure leave the setup mode again, or the screen would stay on "Scanning …".
+        bg({ endPitch("Scan failed: $it.") }) {
+            val photos = falconLink().use { l ->
                 l.request("ElecFenceSettingStartReq", "ElecFenceSettingStartRsp", "{}".toByteArray(), 8000)
                     ?: error("the Falcon did not start the pitch setup")
                 l.request("ElecFenceScanReq", "ElecFenceScanRsp", FalconPitch.SCAN_REQUEST.toByteArray(), 45000)?.let { FalconPitch.parsePhotos(String(it)) }
             }
-            if (photos.isNullOrEmpty()) { ui.post { pitchInfo.text = "Scan failed (no photos)"; endPitch(save = false) }; return@bg }
+            if (photos.isNullOrEmpty()) error("the Falcon sent no photos")
             val bitmaps = photos.map { ph ->
                 runCatching {
-                    val url = URL("http://$h/elecfence/${ph.file}")
-                    val c = (network?.openConnection(url) ?: url.openConnection()) as java.net.HttpURLConnection
-                    c.connectTimeout = 5000; c.readTimeout = 15000
-                    c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) }
-                        .also { c.disconnect() }
+                    val c = web.openPath("elecfence/${ph.file}")
+                    try { c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) } }
+                    finally { c.disconnect() }
                 }.getOrNull()
             }
-            ui.post {
+            if (bitmaps.all { it == null }) error("the photos could not be downloaded")
+            post {
                 pitchPhotos = photos; pitchBitmaps = bitmaps
                 pitchInfo.text = "Photos ready. Existing boundary (if any) is replaced when you save."
                 showPhoto(photos.size / 2)
@@ -792,14 +810,14 @@ class FalconActivity : AppCompatActivity() {
         }
         FalconPitch.check(pts)?.let { pitchInfo.text = it; return }
         pitchInfo.text = "Saving …"
-        bg {
-            val r = pitchLink().use { l ->
+        bg({ pitchInfo.text = "Saving failed: $it" }) {
+            val r = falconLink().use { l ->
                 val set = l.request("ElecFenceSetPointsReq", "ElecFenceSetPointsRsp", FalconPitch.setPointsJson(pts).toByteArray(), 8000)?.let { String(it) }
                 if (set == null || !set.contains("\"ErrCode\":0")) return@use "The Falcon did not accept the points (${set ?: "no answer"})"
                 l.request("ElecFenceSettingEndReq", "ElecFenceSettingEndRsp", "{\"EndType\":0}".toByteArray(), 8000)
                 null
             }
-            ui.post {
+            post {
                 if (r != null) { pitchInfo.text = r; return@post }
                 pitchEditing = false; pitchInfo.text = "Pitch boundary saved on the Falcon."
                 refreshPitch(); renderPitch()
@@ -807,24 +825,26 @@ class FalconActivity : AppCompatActivity() {
         }
     }
 
-    private fun endPitch(save: Boolean) {
+    /** Cancels the pitch setup: nothing is saved and the Falcon leaves its setup mode. */
+    private fun endPitch(note: String? = null) {
         pitchEditing = false
         pitchPoints.clear(); skippedNearMiddle = false
         pitchView.points = savedPitch
         renderPitch()
-        if (!save) bg { pitchLink().use { it.request("ElecFenceSettingEndReq", "ElecFenceSettingEndRsp", "{\"EndType\":1}".toByteArray(), 8000) }; ui.post { refreshPitch() } }
+        bg({ if (note != null) pitchInfo.text = note }) {
+            falconLink().use { it.request("ElecFenceSettingEndReq", "ElecFenceSettingEndRsp", "{\"EndType\":1}".toByteArray(), 8000) }
+            post { refreshPitch(note) }
+        }
     }
 
     // ================================================================ Wi-Fi
-    private fun wifiLink(): FalconLink { val h = host.text.toString().trim(); return FalconLink(h, net.pathTo(h).socketFactory) }
-
     /** Shows the network in use and the saved ones, each with "Forget". */
     private fun loadWifi() {
         if (control?.state?.connected != true) { wifiBox.removeAllViews(); wifiResult.text = "Connect to the Falcon to see its Wi-Fi networks."; return }
         wifiResult.text = ""
-        bg {
-            val saved = wifiLink().use { it.savedWifiList() }
-            ui.post {
+        bg({ wifiResult.text = "Could not read the Falcon's Wi-Fi networks: $it" }) {
+            val saved = falconLink().use { it.savedWifiList() }
+            post {
                 wifiBox.removeAllViews()
                 if (saved == null) { wifiResult.text = "No answer from the Falcon"; return@post }
                 wifiBox.addView(TextView(this).apply {
@@ -849,9 +869,9 @@ class FalconActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Forget \"${n.ssid}\"?")
             .setMessage("The Falcon will no longer join this network. If the phone reaches the Falcon over this network, the connection drops; use the Falcon hotspot then.")
             .setPositiveButton("Forget") { _, _ ->
-                bg {
-                    val r = wifiLink().use { it.forgetWifi(listOf(n.id)) }
-                    ui.post { wifiResult.text = if (r?.contains("true") == true || r?.contains("\"ErrCode\":0") == true) "\"${n.ssid}\" forgotten." else "Falcon answered: ${r ?: "no answer"}"; loadWifi() }
+                bg({ wifiResult.text = "Forget failed: $it" }) {
+                    val r = falconLink().use { it.forgetWifi(listOf(n.id)) }
+                    post { wifiResult.text = if (r?.contains("true") == true || r?.contains("\"ErrCode\":0") == true) "\"${n.ssid}\" forgotten." else "Falcon answered: ${r ?: "no answer"}"; loadWifi() }
                 }
             }.setNegativeButton("Cancel", null).show()
     }
@@ -860,9 +880,9 @@ class FalconActivity : AppCompatActivity() {
     private fun pickWifi() {
         if (control?.state?.connected != true) { wifiResult.text = "Connect to the Falcon first."; return }
         val waiting = AlertDialog.Builder(this).setTitle("Searching").setMessage("The Falcon is looking for Wi-Fi networks …").setNegativeButton("Cancel", null).show()
-        bg {
-            val nets = wifiLink().use { it.scanWifi() }
-            ui.post {
+        bg({ waiting.dismiss(); wifiResult.text = "The scan failed: $it" }) {
+            val nets = falconLink().use { it.scanWifi() }
+            post {
                 if (!waiting.isShowing) return@post
                 waiting.dismiss()
                 if (nets == null) { wifiResult.text = "The Falcon did not answer the scan."; return@post }
@@ -913,10 +933,10 @@ class FalconActivity : AppCompatActivity() {
     /** Step 3: send it; the Falcon answers after trying to log in (about 10 s). */
     private fun joinWifi(ssid: String, password: String) {
         val waiting = AlertDialog.Builder(this).setTitle("Connecting").setMessage("The Falcon is logging in to \"$ssid\" … (up to 15 s)").setCancelable(false).show()
-        bg {
-            val r = wifiLink().use { it.setWifi(ssid, password) }
+        bg({ waiting.dismiss(); wifiResult.text = "Could not reach the Falcon: $it" }) {
+            val r = falconLink().use { it.setWifi(ssid, password) }
             val (ok, text) = FalconWifi.connectResult(r, ssid)
-            ui.post {
+            post {
                 waiting.dismiss()
                 AlertDialog.Builder(this).setTitle(if (ok) "Done" else "Not connected")
                     .setMessage(text + if (ok) "\n\nTo stream without the Falcon hotspot, connect this phone to \"$ssid\" as well (or keep its hotspot on) and tap Connect at the top." else "")
@@ -957,28 +977,26 @@ class FalconActivity : AppCompatActivity() {
         if (p.via == FalconNet.Via.NONE || ip == null) { setStatus("No network to the Falcon"); return false }
         val levels = FalconProtocol.qualities[quality.selectedItemPosition.coerceAtLeast(0)]
         session = FalconSession(h, id, levels, ip, FalconProtocol.DEFAULT_SRT_PORT, p.socketFactory, fanout) { t ->
-            setStatus(t); ui.post { if (relay == null) previewMsg.text = if (t.startsWith("Receiving")) "" else t }
+            setStatus(t); post { if (relay == null) previewMsg.text = if (t.startsWith("Receiving")) "" else t }
         }.also { it.start() }
         lastBytes = 0; lastFrames = 0
         ui.removeCallbacks(tick); ui.post(tick)
         return true
     }
 
+    /** The pull runs only while it is sent or shown. */
     private fun stopSessionIfIdle() {
-        if (relay != null || (previewOn && previewSurfaceReady && !isFinishing && hasWindowFocusOrVisible())) return
+        if (relay != null || (previewOn && previewSurfaceReady)) return
         ui.removeCallbacks(tick)
         session?.stop(); session = null
-        stats.text = ""; status.text = ""
+        stats.text = ""
+        if (status.text.startsWith("Receiving") || status.text.startsWith("Waiting")) status.text = ""
     }
 
-    private var visible = false
-    private fun hasWindowFocusOrVisible() = visible
-    override fun onResume() { super.onResume(); visible = true; render() }
-    override fun onPause() { visible = false; super.onPause() }
+    override fun onResume() { super.onResume(); render() }
 
     private fun attachPreview() {
-        if (!previewOn || !previewSurfaceReady) return
-        fanout.preview?.release()
+        if (!previewOn || !previewSurfaceReady || fanout.preview != null) return
         fanout.preview = FalconPreview(previewView.holder.surface)
         render()
     }
@@ -1009,7 +1027,7 @@ class FalconActivity : AppCompatActivity() {
         val r = FalconRelay(target, levels.first().width, levels.first().height) { setStatus(it) }
         relay = r; fanout.relay = r
         if (!ensureSession()) { stop("Not started"); return }
-        runCatching { StreamService.show(this, "Falcon → ${target.substringBefore('?')}") }
+        runCatching { StreamService.show(this, "Falcon → ${target.substringBefore('?')}", falcon = true) }
         startBtn.text = "Stop sending"
         render()
     }
@@ -1018,17 +1036,17 @@ class FalconActivity : AppCompatActivity() {
         fanout.relay = null
         relay?.stop(); relay = null
         if (boundProcess) { cm.bindProcessToNetwork(null); boundProcess = false }
-        runCatching { StreamService.stop(this) }
+        StreamService.stop(this, falcon = true)
         startBtn.text = "Start sending"
-        status.text = text
         stopSessionIfIdle()
+        status.text = text
         render()
     }
 
     private val tick = object : Runnable {
         override fun run() {
             val s = session ?: return
-            if (!s.alive) { session = null; render(); return }
+            if (!s.alive) { s.stop(); session = null; render(); return }  // render() starts a new one if still wanted
             val b = s.depay.bytesIn; val f = s.depay.videoFrames
             val pv = fanout.preview
             stats.text = "From Falcon: %.1f Mbit/s, %d fps".format((b - lastBytes) * 8 / 1e6, f - lastFrames) +

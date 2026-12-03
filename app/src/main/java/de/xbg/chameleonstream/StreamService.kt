@@ -16,7 +16,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
 /**
- * Foreground service while streaming. Android (and MIUI in particular) closes the camera and
+ * Foreground service while streaming. Two owners: the camera screen (type camera + microphone)
+ * and the Falcon screen, which only forwards the Falcon's stream (type connectedDevice: no
+ * camera permission needed, which Android 14+ would otherwise demand).
+ *
+ * Android (and MIUI in particular) closes the camera and
  * cuts the network of an app in the background; a foreground service of type camera +
  * microphone keeps both, also with the screen off. A partial wake lock keeps the CPU and a
  * Wi-Fi lock keeps Wi-Fi awake. The stream itself stays in MainActivity (the activity is
@@ -30,10 +34,19 @@ class StreamService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Streaming"
-        val notification = notification(text)
+        val falcon = intent?.getBooleanExtra(EXTRA_FALCON, false) ?: false
+        val notification = notification(text, falcon)
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(ID, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            val camera = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (falcon) {
+                // Should Android refuse the type (its conditions differ per version), fall back to
+                // the camera type rather than crash; that one works when the permissions are granted.
+                try { startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }
+                catch (e: SecurityException) {
+                    android.util.Log.w("ChameleonStream", "connectedDevice foreground type refused", e)
+                    startForeground(ID, notification, camera)
+                }
+            } else startForeground(ID, notification, camera)
         } else {
             startForeground(ID, notification)
         }
@@ -61,12 +74,14 @@ class StreamService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(text: String): Notification {
+    private fun notification(text: String, falcon: Boolean): Notification {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Streaming", NotificationManager.IMPORTANCE_LOW))
         }
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
+        // Open the screen that is streaming, not always the camera screen.
+        val screen = if (falcon) de.xbg.chameleonstream.falcon.FalconActivity::class.java else MainActivity::class.java
+        val open = PendingIntent.getActivity(this, if (falcon) 1 else 0, Intent(this, screen)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.presence_video_online)
@@ -82,16 +97,22 @@ class StreamService : Service() {
         private const val ID = 1
         private const val CHANNEL = "stream"
         private const val EXTRA_TEXT = "text"
+        private const val EXTRA_FALCON = "falcon"
         @Volatile var running = false
             private set
+        /** Which screen owns the running service; a screen can only stop its own. */
+        @Volatile private var ownerFalcon = false
 
         /** Start, or update the notification text. Must first be called while the app is in front. */
-        fun show(ctx: Context, text: String) {
-            running = true
-            ContextCompat.startForegroundService(ctx, Intent(ctx, StreamService::class.java).putExtra(EXTRA_TEXT, text))
+        fun show(ctx: Context, text: String, falcon: Boolean = false) {
+            running = true; ownerFalcon = falcon
+            ContextCompat.startForegroundService(ctx, Intent(ctx, StreamService::class.java)
+                .putExtra(EXTRA_TEXT, text).putExtra(EXTRA_FALCON, falcon))
         }
 
-        fun stop(ctx: Context) {
+        /** Stops the service if [falcon] matches its owner (a late onDestroy of the other screen must not). */
+        fun stop(ctx: Context, falcon: Boolean = false) {
+            if (!running || ownerFalcon != falcon) return
             running = false
             ctx.stopService(Intent(ctx, StreamService::class.java))
         }

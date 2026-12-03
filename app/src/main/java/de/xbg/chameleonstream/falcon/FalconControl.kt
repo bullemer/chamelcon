@@ -8,13 +8,11 @@ import javax.net.SocketFactory
  */
 class FalconControl(
     private val host: String,
-    private val falconId: String,
     private val socketFactory: SocketFactory?,
     private val onChange: (State) -> Unit,
 ) {
     data class State(
         val connected: Boolean = false,
-        val idOk: Boolean? = null,
         val firmware: String? = null,
         val battery: FalconStatus.Battery? = null,
         val modes: FalconStatus.ModeList? = null,
@@ -36,18 +34,28 @@ class FalconControl(
         thread = Thread({ loop() }, "falcon-control").apply { isDaemon = true; start() }
     }
 
+    /** Returns at once; the MQTT disconnect runs off the UI thread. */
     fun stop() {
         running = false
         thread?.interrupt()
-        runCatching { link?.close() }
-        link = null
+        val l = link; link = null
+        if (l != null) Thread({ runCatching { l.close() } }, "falcon-control-stop").start()
     }
 
     private fun loop() {
+        try { poll() } finally {
+            // stop() during a connect: the new link arrives after stop() cleared the old one
+            link?.let { l -> runCatching { l.close() } }; link = null
+        }
+    }
+
+    private fun poll() {
         var n = 0
         while (running) {
             try {
-                val l = link?.takeIf { it.connected } ?: connect()
+                // A dropped link is closed and replaced (fresh subscriptions), not left behind.
+                val l = link?.takeIf { it.connected } ?: run { link?.let { old -> runCatching { old.close() } }; link = null; connect() }
+                if (!running) break
                 if (n % 6 == 0) refreshSlow(l)          // every ~30 s
                 l.publish("CTR", byteArrayOf(1))        // battery (answer arrives as AJR)
                 l.publish("AKR", byteArrayOf(1))        // record state -> AKA

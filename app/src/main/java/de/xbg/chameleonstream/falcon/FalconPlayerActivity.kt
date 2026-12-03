@@ -31,7 +31,9 @@ class FalconPlayerActivity : AppCompatActivity() {
         val url = intent.getStringExtra(EXTRA_URL) ?: return finish()
         val host = intent.getStringExtra(EXTRA_HOST) ?: ""
         val network = FalconNet(this).pathTo(host).network
-        if (network != null) bound = cm.bindProcessToNetwork(network)
+        // Bind only if nobody did: a live stream to a local server keeps its own binding, and
+        // unbinding it here when the player closes would cut that stream.
+        if (network != null && cm.boundNetworkForProcess == null) bound = cm.bindProcessToNetwork(network)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         setContentView(root)

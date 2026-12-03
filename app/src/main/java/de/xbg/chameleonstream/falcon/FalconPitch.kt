@@ -5,7 +5,6 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
-import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
@@ -142,6 +141,4 @@ object FalconPitch {
         if (fl != null && nl != null && nl.pitch < fl.pitch) return "The near corners must be lower in the picture than the far ones"
         return null
     }
-
-    @Suppress("unused") private fun len(x: Double, y: Double) = sqrt(x * x + y * y)
 }

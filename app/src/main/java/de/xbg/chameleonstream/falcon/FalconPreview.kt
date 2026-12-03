@@ -18,7 +18,6 @@ class FalconPreview(private val surface: Surface) : FalconDepay.Sink {
     private val queue = ArrayBlockingQueue<Frame>(15)
     @Volatile private var running = true
     @Volatile private var needKey = true
-    @Volatile var renderedFrames = 0L; private set
     @Volatile var width = 0; private set
     @Volatile var height = 0; private set
     private val worker = Thread({ loop() }, "falcon-preview").apply { start() }
@@ -35,45 +34,58 @@ class FalconPreview(private val surface: Surface) : FalconDepay.Sink {
 
     override fun onAudio(aac: ByteArray, ptsMs: Long, sampleRate: Int, channels: Int) {}
 
+    /** Stops decoding and waits briefly until the decoder has let go of the surface. */
     fun release() {
         running = false
         worker.interrupt()
+        runCatching { worker.join(400) }
     }
 
     private fun loop() {
         var codec: MediaCodec? = null
         var codecSps: ByteArray? = null
         val info = MediaCodec.BufferInfo()
+        var failures = 0
+        fun drop() { codec?.let { c -> runCatching { c.stop() }; runCatching { c.release() } }; codec = null; codecSps = null }
         try {
             while (running) {
                 val f = queue.poll(200, TimeUnit.MILLISECONDS) ?: continue
-                if (codec == null || (f.key && f.sps != null && !f.sps.contentEquals(codecSps))) {
-                    if (!f.key || f.sps == null || f.pps == null) continue
-                    codec?.let { runCatching { it.stop() }; runCatching { it.release() } }
-                    codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
-                        val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 1920, 1080).apply {
-                            setByteBuffer("csd-0", ByteBuffer.wrap(START + f.sps))
-                            setByteBuffer("csd-1", ByteBuffer.wrap(START + f.pps))
-                            if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                try {
+                    if (codec == null || (f.key && f.sps != null && !f.sps.contentEquals(codecSps))) {
+                        if (!f.key || f.sps == null || f.pps == null) continue
+                        drop()
+                        codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
+                            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 1920, 1080).apply {
+                                setByteBuffer("csd-0", ByteBuffer.wrap(START + f.sps))
+                                setByteBuffer("csd-1", ByteBuffer.wrap(START + f.pps))
+                                if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                            }
+                            configure(fmt, surface, null, 0)
+                            start()
                         }
-                        configure(fmt, surface, null, 0)
-                        start()
+                        codecSps = f.sps
                     }
-                    codecSps = f.sps
+                    val c = codec ?: continue
+                    val inIdx = c.dequeueInputBuffer(20_000)
+                    if (inIdx >= 0) {
+                        c.getInputBuffer(inIdx)!!.apply { clear(); put(f.data) }
+                        c.queueInputBuffer(inIdx, 0, f.data.size, f.ptsMs * 1000, if (f.key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                    } else { queue.clear(); needKey = true }  // decoder stuck: skip to the next key frame
+                    drain(c, info)
+                    failures = 0
+                } catch (e: InterruptedException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Decoder error (damaged frame, surface busy for a moment): start again at the
+                    // next key frame. Give up only when it keeps failing (surface gone).
+                    drop(); queue.clear(); needKey = true
+                    if (++failures >= 5) break
+                    Thread.sleep(200)
                 }
-                val c = codec ?: continue
-                val inIdx = c.dequeueInputBuffer(20_000)
-                if (inIdx >= 0) {
-                    c.getInputBuffer(inIdx)!!.apply { clear(); put(f.data) }
-                    c.queueInputBuffer(inIdx, 0, f.data.size, f.ptsMs * 1000, if (f.key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                } else { queue.clear(); needKey = true }  // decoder stuck: skip to the next key frame
-                drain(c, info)
             }
         } catch (_: InterruptedException) {
-        } catch (_: Exception) {
-            // surface gone or codec error: the activity creates a new preview when needed
         } finally {
-            codec?.let { runCatching { it.stop() }; runCatching { it.release() } }
+            drop()
         }
     }
 
@@ -81,7 +93,7 @@ class FalconPreview(private val surface: Surface) : FalconDepay.Sink {
         while (true) {
             val out = c.dequeueOutputBuffer(info, 0)
             when {
-                out >= 0 -> { c.releaseOutputBuffer(out, true); renderedFrames++ }
+                out >= 0 -> c.releaseOutputBuffer(out, true)
                 out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> c.outputFormat.let {
                     width = it.getInteger(MediaFormat.KEY_WIDTH); height = it.getInteger(MediaFormat.KEY_HEIGHT)
                 }

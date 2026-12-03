@@ -14,7 +14,8 @@ import java.net.URLEncoder
  * Requires a card; without one /folderlist/ answers 404.
  */
 class FalconFiles(private val host: String, private val network: android.net.Network? = null) {
-    data class Entry(val path: String, val name: String, val dir: Boolean, val size: Long, val mtime: String)
+    /** [time] = modification time in ms (0 if unknown), [mtime] as the Falcon reports it. */
+    data class Entry(val path: String, val name: String, val dir: Boolean, val size: Long, val mtime: String, val time: Long = parseTime(mtime))
 
     fun url(kind: String, path: String) = "http://$host/files/$kind/" + path.split('/').joinToString("/") { enc(it) }
 
@@ -41,7 +42,7 @@ class FalconFiles(private val host: String, private val network: android.net.Net
             if (e.dir) { if (depth > 0) media(e.path, depth - 1)?.let(out::addAll) }
             else if (e.name.lowercase().let { it.endsWith(".mp4") || it.endsWith(".jpg") || it.endsWith(".jpeg") }) out.add(e)
         }
-        return out.sortedByDescending { it.mtime }
+        return out.sortedByDescending { it.time }
     }
 
     fun delete(path: String): Boolean {
@@ -49,10 +50,21 @@ class FalconFiles(private val host: String, private val network: android.net.Net
         return try { c.responseCode == 200 } catch (e: Exception) { false } finally { c.disconnect() }
     }
 
-    private fun open(u: String): HttpURLConnection =
+    /** HTTP over the network that reaches the Falcon (on its hotspot the default route is mobile data). */
+    fun open(u: String, readTimeoutMs: Int = 8000): HttpURLConnection =
         ((network?.openConnection(URL(u)) ?: URL(u).openConnection()) as HttpURLConnection).apply {
-            connectTimeout = 4000; readTimeout = 8000
+            connectTimeout = 4000; readTimeout = readTimeoutMs
         }
+
+    /** Any path on the Falcon's web server, e.g. the pitch scan photos under elecfence/. */
+    fun openPath(path: String, readTimeoutMs: Int = 15000) = open("http://$host/$path", readTimeoutMs)
+
+    companion object {
+        /** nginx autoindex JSON gives RFC 1123 dates ("Wed, 02 Dec 2026 22:14:36 GMT"). */
+        fun parseTime(mtime: String): Long = runCatching {
+            java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US).parse(mtime)?.time
+        }.getOrNull() ?: 0L
+    }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 }
