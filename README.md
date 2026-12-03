@@ -193,6 +193,11 @@ The control server is [Matchday Control Center](https://github.com/bullemer/matc
 multi-camera matchday streaming: camera switching, scoreboard, replays, and streaming to
 YouTube and others. Chamelcon is its phone app for XbotGo cameras; it also works without it.
 
+For the scoreboard there is [Score67](https://github.com/bullemer/score67-de)
+([score67.de](https://score67.de)): a live scoreboard for football, basketball and tennis,
+controlled from a phone. Matchday Control Center can put its overlay on the video, and its
+OBS overlay link works in OBS Studio and other mixers too. Chamelcon itself only sends the camera picture.
+
 In SRT mode the app talks to a control server at `http://<server>:5000/api/camera-report/<cam>`.
 It reports battery, temperature and zoom, and gets back tally, zoom requests, actions (start or
 stop the stream, connect the gimbal, start tracking) and stream settings. Turn on
