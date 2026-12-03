@@ -91,7 +91,8 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   address. Shows firmware, battery, sport mode, SD card and recording state.
 - **Live**: in-app preview; sport mode (the list comes from the Falcon); SD-card recording
   (record, pause, resume, stop); send the picture live without re-encoding:
-  - to broadcast-control / MediaMTX over SRT (own camera slot), or any RTMP/SRT URL
+  - to [Matchday Control Center](https://github.com/bullemer/matchday-control-center) (broadcast-control) or any MediaMTX over SRT (own
+    camera slot), or any RTMP/SRT URL
   - resolution and bitrate chosen in the app (1080p 8 Mbit/s down to 360p); the Falcon encodes,
     the phone only forwards, so there is no extra delay or quality loss
   - keeps sending with the screen off
@@ -141,6 +142,10 @@ quickly.
 4. **Live**: pick the quality, set the destination under **Setup**, tap **Start sending**.
 
 ## Remote control
+
+The control server is [Matchday Control Center](https://github.com/bullemer/matchday-control-center), a Linux dashboard for
+multi-camera matchday streaming: camera switching, scoreboard, replays, and streaming to
+YouTube and others. Chamelcon is its phone app for XbotGo cameras; it also works without it.
 
 In SRT mode the app talks to a control server at `http://<server>:5000/api/camera-report/<cam>`.
 It reports battery, temperature and zoom, and gets back tally, zoom requests, actions (start or
