@@ -13,7 +13,9 @@ import javax.net.SocketFactory
 
 /**
  * How this phone reaches the Falcon:
- *   FALCON_HOTSPOT  phone joined the Falcon's own Wi-Fi (Xbt-F-…, Falcon = 192.168.5.1)
+ *   FALCON_HOTSPOT  phone joined the Falcon's own Wi-Fi (Xbt-F-…, Falcon = 192.168.5.1), in the
+ *                   Wi-Fi settings or from the app ([FalconHotspot]: an app-only network that is
+ *                   never the default route, possibly next to the normal Wi-Fi)
  *   WIFI            phone and Falcon on the same Wi-Fi (router at the pitch, home network)
  *   PHONE_HOTSPOT   the Falcon joined this phone's hotspot (no Wi-Fi network object on Android:
  *                   plain sockets, the kernel routes the tethering subnet)
@@ -34,8 +36,9 @@ class FalconNet(private val ctx: Context) {
 
     private val cm = ctx.getSystemService(ConnectivityManager::class.java)
 
-    fun wifiNetwork(): Network? = cm.allNetworks.firstOrNull {
-        cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    /** The phone's normal Wi-Fi (not the hotspot joined by the app). */
+    fun wifiNetwork(): Network? = FalconHotspot.network.let { joined ->
+        cm.allNetworks.firstOrNull { it != joined && cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
     }
 
     /** SSID of the joined Wi-Fi (needs location permission; null if unknown). */
@@ -50,10 +53,17 @@ class FalconNet(private val ctx: Context) {
 
     fun subnets(): List<Subnet> {
         val out = ArrayList<Subnet>()
+        val joined = FalconHotspot.network
+        val joinedLp = joined?.let { cm.getLinkProperties(it) }
+        joinedLp?.linkAddresses?.forEach { la ->
+            val a = la.address as? Inet4Address ?: return@forEach
+            out.add(Subnet(a, la.prefixLength, Path(Via.FALCON_HOTSPOT, FalconHotspot.ssid, a.hostAddress, joined)))
+        }
         val wifi = wifiNetwork()
-        val ssid = ssid()
-        val wifiIfName = wifi?.let { cm.getLinkProperties(it)?.interfaceName }
-        wifi?.let { cm.getLinkProperties(it) }?.linkAddresses?.forEach { la ->
+        val ssid = ssid()?.takeIf { joined == null || it != FalconHotspot.ssid }  // may report the joined hotspot
+        val wifiLp = wifi?.let { cm.getLinkProperties(it) }
+        val wifiIfNames = setOfNotNull(wifiLp?.interfaceName, joinedLp?.interfaceName)
+        wifiLp?.linkAddresses?.forEach { la ->
             val a = la.address as? Inet4Address ?: return@forEach
             val via = if (FalconProtocol.idFromSsid(ssid) != null) Via.FALCON_HOTSPOT else Via.WIFI
             out.add(Subnet(a, la.prefixLength, Path(via, ssid, a.hostAddress, wifi)))
@@ -61,7 +71,7 @@ class FalconNet(private val ctx: Context) {
         // Tethering (phone hotspot) interfaces are not Networks; find them by name/address.
         runCatching {
             NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-                .filter { it.isUp && !it.isLoopback && it.name != wifiIfName && !it.name.startsWith("rmnet") && !it.name.startsWith("dummy") }
+                .filter { it.isUp && !it.isLoopback && it.name !in wifiIfNames && !it.name.startsWith("rmnet") && !it.name.startsWith("dummy") }
                 .filter { n -> listOf("ap", "swlan", "wlan", "softap").any { n.name.startsWith(it) } }
                 .forEach { n ->
                     n.interfaceAddresses.forEach { ia ->
@@ -88,7 +98,27 @@ class FalconNet(private val ctx: Context) {
         return nets.firstOrNull { it.path.via != Via.PHONE_HOTSPOT }?.path ?: Path(Via.NONE, null, null, null)
     }
 
+    /**
+     * Runs [f] with the process bound to [network], so every socket created inside it is tied
+     * to that network, native ones included (libsrt's UDP socket cannot be bound otherwise).
+     * Needed on an app-only network (the hotspot joined by the app): without the binding the
+     * replies would leave over the default route. Keep [f] short: other threads' new sockets in
+     * that moment are tied to [network] as well. A binding made by [bindProcess] is restored after.
+     */
+    fun <T> createOn(network: Network?, f: () -> T): T = synchronized(processLock) {
+        if (network == null) return f()
+        val before = cm.boundNetworkForProcess
+        if (before == network || !cm.bindProcessToNetwork(network)) return f()
+        try { f() } finally { cm.bindProcessToNetwork(before) }
+    }
+
+    /** Binds the whole process (e.g. the stream to a laptop on that network); false if it could not. */
+    fun bindProcess(network: Network): Boolean = synchronized(processLock) { cm.bindProcessToNetwork(network) }
+    fun unbindProcess() = synchronized(processLock) { cm.bindProcessToNetwork(null) }
+
     companion object {
+        private val processLock = Any()
+
         fun inSubnet(a: Inet4Address, b: Inet4Address, prefix: Int): Boolean {
             val x = a.address; val y = b.address
             var bits = prefix.coerceIn(0, 32)

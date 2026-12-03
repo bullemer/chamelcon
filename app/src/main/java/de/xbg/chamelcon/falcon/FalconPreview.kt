@@ -105,17 +105,28 @@ class FalconPreview(private val surface: Surface) : FalconDepay.Sink {
     companion object { private val START = byteArrayOf(0, 0, 0, 1) }
 }
 
-/** Fans the pulled stream out to the live relay and the preview; either may come and go. */
+/**
+ * Fans the pulled stream out to the live relay, the preview and the cloud recording; each may
+ * come and go. Timestamps pass through one [FalconTimeline], so a restarted Falcon clock
+ * (push stream started again after a stall) does not reach the outputs as a jump back.
+ */
 class FalconFanout : FalconDepay.Sink {
+    private val timeline = FalconTimeline()
     @Volatile var relay: FalconRelay? = null
     @Volatile var preview: FalconPreview? = null
+    /** Cloud recording of the same frames (no re-encode). */
+    @Volatile var recorder: FalconDepay.Sink? = null
 
     override fun onVideo(nals: List<ByteArray>, keyFrame: Boolean, ptsMs: Long, sps: ByteArray?, pps: ByteArray?) {
-        relay?.onVideo(nals, keyFrame, ptsMs, sps, pps)
-        preview?.onVideo(nals, keyFrame, ptsMs, sps, pps)
+        val t = timeline.map(ptsMs)
+        relay?.onVideo(nals, keyFrame, t, sps, pps)
+        preview?.onVideo(nals, keyFrame, t, sps, pps)
+        recorder?.onVideo(nals, keyFrame, t, sps, pps)
     }
 
     override fun onAudio(aac: ByteArray, ptsMs: Long, sampleRate: Int, channels: Int) {
-        relay?.onAudio(aac, ptsMs, sampleRate, channels)
+        val t = timeline.map(ptsMs)
+        relay?.onAudio(aac, t, sampleRate, channels)
+        recorder?.onAudio(aac, t, sampleRate, channels)
     }
 }

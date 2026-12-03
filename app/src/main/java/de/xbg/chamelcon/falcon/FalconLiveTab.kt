@@ -1,7 +1,6 @@
 package de.xbg.chamelcon.falcon
 
 import android.graphics.Color
-import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -25,7 +24,6 @@ import de.xbg.chamelcon.StreamService
 class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private val prefs get() = host.prefs
     private val handler = Handler(Looper.getMainLooper())
-    private val cm = host.activity.getSystemService(ConnectivityManager::class.java)
 
     private lateinit var modeSpinner: Spinner
     private var modeIds: List<Int> = emptyList()
@@ -37,6 +35,9 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private lateinit var sendSummary: TextView
     private lateinit var quality: Spinner
     private lateinit var startBtn: Button
+    private lateinit var cloudCheck: android.widget.CheckBox
+    private lateinit var cloudLine: TextView
+    private var cloud: de.xbg.chamelcon.cloud.CloudRecording? = null
     private lateinit var status: TextView
     private lateinit var stats: TextView
     private lateinit var previewView: SurfaceView
@@ -112,6 +113,18 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         addView(quality)
+        cloudCheck = android.widget.CheckBox(context).apply {
+            text = "Also record to the cloud"; setTextColor(Color.WHITE)
+            // Taps only: a checked-change listener would also fire when renderCloud() sets the box.
+            setOnClickListener {
+                val c = de.xbg.chamelcon.cloud.CloudConfig.setEnabled(host.activity, isChecked)
+                if (isChecked && !c.ready) de.xbg.chamelcon.cloud.CloudActivity.open(host.activity)
+                renderCloud()
+            }
+        }
+        addView(ui.row(cloudCheck, ui.button("Cloud …") { de.xbg.chamelcon.cloud.CloudActivity.open(host.activity) }))
+        cloudLine = ui.note("")
+        addView(cloudLine)
         startBtn = ui.button("Start sending") { if (sending) stop("Stopped") else start() }
         addView(startBtn)
         status = TextView(context).apply { setTextColor(Color.parseColor("#80CBC4")); textSize = 14f; setPadding(0, ui.dp(4), 0, 0) }
@@ -120,12 +133,19 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     }
 
     fun setStatus(t: String) = host.post { status.text = t }
+
+    private fun renderCloud() {
+        val c = de.xbg.chamelcon.cloud.CloudConfig.load(host.activity)
+        if (cloudCheck.isChecked != c.enabled) cloudCheck.isChecked = c.enabled
+        cloudLine.text = de.xbg.chamelcon.cloud.CloudActivity.summary(host.activity)
+    }
     private val levels get() = FalconProtocol.qualities[quality.selectedItemPosition.coerceAtLeast(0)]
 
     // ---------------------------------------------------------------- tab lifecycle
     override fun onShown() {
         shown = true
         sendSummary.text = host.outputSummary()  // destination may have been edited under Setup
+        renderCloud()
         if (previewView.holder.surface?.isValid == true) { previewSurfaceReady = true; attachPreview() }
     }
 
@@ -216,7 +236,7 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         val p = host.net.pathTo(h)
         val ip = p.localIp
         if (p.via == FalconNet.Via.NONE || ip == null) { setStatus("No network to the Falcon"); return false }
-        session = FalconSession(h, id, levels, ip, FalconProtocol.DEFAULT_SRT_PORT, p.socketFactory, fanout) { t ->
+        session = FalconSession(h, id, levels, ip, FalconProtocol.DEFAULT_SRT_PORT, p.socketFactory, p.network, host.net, fanout) { t ->
             setStatus(t); host.post { if (!sending) previewMsg.text = if (t.startsWith("Receiving")) "" else t }
         }.also { it.start() }
         lastBytes = 0; lastFrames = 0
@@ -258,25 +278,31 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private fun start() {
         val target = host.outputTarget()
         if (target == null) { setStatus(host.outputProblem()); host.showTab("Setup"); return }
-        val p = host.net.pathTo(host.address)
         host.saveSettings()
         sendSummary.text = host.outputSummary()
-        // Local output targets must go over Wi-Fi too; Android would send them via mobile data
-        // when the Wi-Fi (Falcon hotspot) has no internet.
+        // A destination on one of the phone's Wi-Fi networks (laptop at the pitch) must be reached
+        // over that network: Android would send it via mobile data when that Wi-Fi has no internet
+        // (Falcon hotspot), and never routes to the app-only hotspot joined by the app.
         val outHost = runCatching { java.net.URI(target.substringBefore('?')).host?.trim('[', ']') }.getOrNull()
-        val outIsLocal = outHost != null && runCatching { java.net.InetAddress.getByName(outHost).isSiteLocalAddress }.getOrDefault(false)
-        boundProcess = outIsLocal && p.network != null && cm.bindProcessToNetwork(p.network)
+        val outNet = outHost?.takeIf { host.net.isLocal(it) }?.let { host.net.pathTo(it).network }
+        boundProcess = outNet != null && host.net.bindProcess(outNet)
         val r = FalconRelay(target, levels.first().width, levels.first().height) { setStatus(it) }
         relay = r; fanout.relay = r
         if (!ensureSession()) { stop("Not started"); return }
-        runCatching { StreamService.show(host.activity, "Falcon → ${target.substringBefore('?')}", falcon = true) }
+        if (de.xbg.chamelcon.cloud.CloudRecording.wanted(host.activity)) runCatching {
+            val c = de.xbg.chamelcon.cloud.CloudRecording(host.activity, "falcon", expectAudio = true) { setStatus(it) }
+            cloud = c; fanout.recorder = de.xbg.chamelcon.cloud.FalconCloudSink(c)
+        }.onFailure { setStatus("Cloud recording could not start: ${it.message}") }
+        runCatching { StreamService.show(host.activity, "Falcon → ${de.xbg.chamelcon.Destination.display(target)}", falcon = true) }
         host.render()
     }
 
     private fun stop(text: String) {
+        fanout.recorder = null
+        cloud?.stop(); cloud = null
         fanout.relay = null
         relay?.stop(); relay = null
-        if (boundProcess) { cm.bindProcessToNetwork(null); boundProcess = false }
+        if (boundProcess) { host.net.unbindProcess(); boundProcess = false }
         StreamService.stop(host.activity, falcon = true)
         stopSessionIfIdle()
         status.text = text
@@ -291,6 +317,7 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
             val pv = fanout.preview
             stats.text = "From Falcon: %.1f Mbit/s, %d fps".format((b - lastBytes) * 8 / 1e6, f - lastFrames) +
                 (relay?.let { " · sent %d frames".format(it.sentFrames) } ?: "") +
+                (cloud?.let { " · cloud ${it.summary}" } ?: "") +
                 (pv?.takeIf { it.width > 0 }?.let { " · preview ${it.width}×${it.height}" } ?: "")
             lastBytes = b; lastFrames = f
             handler.postDelayed(this, 1000)

@@ -67,11 +67,19 @@ class HomeActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(card("Chameleon gimbal", "This phone films on the XbotGo Chameleon, which follows the play.",
             CHOICE_GIMBAL == last) { open(CHOICE_GIMBAL) })
-        row.addView(card("XbotGo Falcon", "The Falcon films. This phone sends its picture to broadcast-control or an RTMP address.",
+        row.addView(card("XbotGo Falcon", "The Falcon films. This phone sends its picture to broadcast-control, YouTube, Facebook or Twitch.",
             CHOICE_FALCON == last) { open(CHOICE_FALCON) })
         row.addView(card("Phone camera", "This phone films on its own: on a tripod (fixed) or handheld (reporter).",
             CHOICE_PHONE == last) { open(CHOICE_PHONE) })
         root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Cloud recording applies to all three; its own screen holds the bucket settings.
+        root.addView(TextView(this).apply {
+            val waiting = de.xbg.chamelcon.cloud.CloudUploads.pending(this@HomeActivity).size
+            text = "☁  " + de.xbg.chamelcon.cloud.CloudActivity.summary(this@HomeActivity) +
+                (if (waiting > 0) " · $waiting piece(s) waiting for upload" else "") + "  ›"
+            textSize = 14f; setTextColor(Color.parseColor("#80CBC4")); setPadding(dp(6), dp(12), 0, 0)
+            isClickable = true; setOnClickListener { de.xbg.chamelcon.cloud.CloudActivity.open(this@HomeActivity) }
+        })
         return root
     }
 

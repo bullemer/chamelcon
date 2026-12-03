@@ -27,6 +27,15 @@ class FalconProtocolTest {
         assertFalse(FalconProtocol.isFalconId("Xbt-F-b916b"))
     }
 
+    @Test fun hotspotPassword() {
+        // Reference: echo -n "<ssid>DragonflySalt" | sha256sum | cut -c1-11 (firmware 6.2.1 script)
+        assertEquals("d3e1ed008f7", FalconProtocol.hotspotPassword("Xbt-F-1a2b3c"))
+        assertEquals("d3e1ed008f7", FalconProtocol.hotspotPassword(" Xbt-F-1A2B3C "))
+        // Factory fallback SSID; equals the password in /oem/usr/conf/wps_hostapd.conf
+        assertEquals("cd20d767bbe", FalconProtocol.hotspotPassword("Xbt-F-000000"))
+        assertEquals("Xbt-F-abcdef", FalconProtocol.canonicalId("Xbt-F-ABCDEF"))
+    }
+
     @Test fun bluetoothAdvert() {
         // as captured from a Falcon 6.2.1 (alias replaced): flag, 192.168.5.1, 6.2.1.0, colour 3, live 1, len 12, alias
         val a = FalconProtocol.parseAdvert(hex("01c0a805010602010003010c") + "Xbt-F-1a2b3c".toByteArray())!!

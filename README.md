@@ -24,9 +24,10 @@
 > from captures of the official app and the devices' own traffic. Use it at your own risk.
 
 <p align="center">
-  <img src="docs/screenshots/start-screen.png" width="32%" alt="Start screen: choose Chameleon gimbal, XbotGo Falcon or phone camera">
-  <img src="docs/screenshots/falcon-live.png" width="32%" alt="Falcon screen: connection status, sport mode, SD-card recording">
-  <img src="docs/screenshots/phone-camera.png" width="32%" alt="Phone camera screen: tripod or handheld">
+  <img src="docs/screenshots/start-screen.png" width="24%" alt="Start screen: choose Chameleon gimbal, XbotGo Falcon or phone camera">
+  <img src="docs/screenshots/falcon-live.png" width="24%" alt="Falcon screen: connection status, sport mode, SD-card recording">
+  <img src="docs/screenshots/phone-camera.png" width="24%" alt="Phone camera screen: tripod or handheld">
+  <img src="docs/screenshots/phone-camera-destination.png" width="24%" alt="Phone camera screen: YouTube stream key and cloud recording">
 </p>
 <p align="center"><sub>Network names and addresses in the screenshots are placeholders.</sub></p>
 
@@ -269,8 +270,10 @@ with [`FalconProtocol.kt`](app/src/main/java/de/xbg/chamelcon/falcon/FalconProto
 
 Personal project, used at real matches. Football 11v11 is the only mode tested on a real
 Chameleon. Falcon support is new: live preview, sending, sport modes, pitch scan and the Wi-Fi
-list are tested on a Falcon with firmware 6.2.1; SD-card recording, the Recordings tab and
-joining the Falcon hotspot from the app are not tested yet.
+list are tested on a Falcon with firmware 6.2.1, and so is joining its hotspot from the app
+(Galaxy S25 Ultra: the phone leaves its normal Wi-Fi while joined; sending to the internet over
+mobile data in that state is not tested). SD-card recording and the Recordings tab are not
+tested yet.
 
 New in 0.19: stream keys and cloud recording. Recording and upload are tested with the phone
 camera and the Falcon against a self-hosted S3 server; the platform servers are checked for

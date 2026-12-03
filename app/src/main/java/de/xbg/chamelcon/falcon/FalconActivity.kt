@@ -83,6 +83,16 @@ class FalconActivity : AppCompatActivity(), FalconHost {
         val wanted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, FalconBle.permission()).distinct()
             .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) ActivityCompat.requestPermissions(this, wanted.toTypedArray(), REQ_PERMISSIONS)
+        FalconHotspot.onChange = { onHotspotChanged() }
+    }
+
+    /** The app joined or lost the Falcon hotspot: the Falcon is at its hotspot address then. */
+    private fun onHotspotChanged() {
+        if (isFinishing || isDestroyed) return
+        val id = FalconHotspot.ssid
+        if (FalconHotspot.network != null && id != null) { setup.falconId = id; setup.address = FalconProtocol.DEFAULT_HOST; setup.save() }
+        setup.renderHotspot()
+        restartControl()
     }
 
     override fun onStart() { super.onStart(); restartControl() }
@@ -101,6 +111,8 @@ class FalconActivity : AppCompatActivity(), FalconHost {
     override fun onDestroy() {
         live.shutdown()
         control?.stop(); control = null
+        FalconHotspot.onChange = null
+        if (isFinishing) FalconHotspot.leave(this)  // the hotspot joined by the app ends with the screen
         super.onDestroy()
     }
 
@@ -231,6 +243,10 @@ class FalconActivity : AppCompatActivity(), FalconHost {
      */
     private fun connect() {
         setup.save()
+        if (FalconHotspot.network != null) {  // the app joined the Falcon hotspot
+            FalconHotspot.ssid?.let { setup.falconId = it }
+            setup.address = FalconProtocol.DEFAULT_HOST; setup.save(); restartControl(); return
+        }
         val ssidId = FalconProtocol.idFromSsid(net.ssid())
         if (ssidId != null) {  // phone sits on a Falcon hotspot
             setup.falconId = ssidId; setup.address = FalconProtocol.DEFAULT_HOST; setup.save(); restartControl(); return
@@ -258,13 +274,27 @@ class FalconActivity : AppCompatActivity(), FalconHost {
                 searching = false
                 if (found != null) { setup.address = found; setup.save(); restartControl(); return@post }
                 render()
+                if (id in nearby || seen == null) { offerHotspot(id, nearby = id in nearby); return@post }
                 connLine.text = when {
-                    id in nearby -> "Falcon $id is on, but not on this network: join its hotspot, then add this Wi-Fi under Setup"
                     nearby.isNotEmpty() -> "Falcon $id not found. Bluetooth sees ${nearby.joinToString()}: enter that id under Setup if it is yours"
                     else -> "Falcon $id not found. Is it on, and on the same Wi-Fi or this phone's hotspot?"
                 }
             }
         }
+    }
+
+    /** Falcon not on any network the phone is on: offer to join its own hotspot. */
+    private fun offerHotspot(id: String, nearby: Boolean) {
+        connLine.text = if (nearby) "Falcon $id is on, but not on this network" else "Falcon $id not found on this network"
+        if (!FalconHotspot.supported) { connLine.text = "${connLine.text}: join \"$id\" in the Wi-Fi settings (password under Setup)"; return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Join the Falcon hotspot?")
+            .setMessage("Connect this app to \"$id\", the Falcon's own Wi-Fi. Android asks once to confirm. " +
+                "Mobile data stays on for sending to the internet.\n\nTo use a router or this phone's hotspot instead, " +
+                "join the Falcon hotspot once and add that network under Setup.")
+            .setPositiveButton("Join") { _, _ -> showTab("Setup"); setup.join(id) }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     companion object { private const val REQ_PERMISSIONS = 41 }

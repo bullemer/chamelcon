@@ -11,8 +11,8 @@ android {
         applicationId = "de.xbg.chamelcon"
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.17.0"
+        versionCode = 35
+        versionName = "0.19.0"
     }
 
     buildTypes {
@@ -39,5 +39,6 @@ dependencies {
     implementation("com.github.pedroSG94.RootEncoder:library:2.8.2")
     implementation("io.github.thibaultbee.srtdroid:srtdroid-core:1.9.5")
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
     testImplementation("junit:junit:4.13.2")
 }

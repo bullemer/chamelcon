@@ -56,6 +56,22 @@ object FalconProtocol {
     /** Falcon ids look like the hotspot SSID: `Xbt-F-` plus 6 hex digits. */
     fun isFalconId(s: String) = Regex("Xbt-F-[0-9a-fA-F]{6}").matches(s)
 
+    /**
+     * Password of the Falcon's own hotspot: the first 11 hex digits of SHA-256(SSID + "DragonflySalt").
+     * The firmware writes it into its hostapd config on every start (dragonfly_wifi_init.sh, 6.2.1;
+     * the factory fallback `Xbt-F-000000` uses the same rule) and the XbotGo app computes it the
+     * same way, so it cannot be changed and needs no input. The SSID's hex digits are lower case.
+     */
+    fun hotspotPassword(id: String): String {
+        val ssid = canonicalId(id)
+        return java.security.MessageDigest.getInstance("SHA-256").digest((ssid + HOTSPOT_SALT).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }.take(11)
+    }
+    private const val HOTSPOT_SALT = "DragonflySalt"
+
+    /** `Xbt-F-` plus the hex digits in lower case, as the hotspot SSID spells it. */
+    fun canonicalId(id: String) = id.trim().let { if (isFalconId(it)) "Xbt-F-" + it.substring(6).lowercase() else it }
+
     /** SSID as Android reports it (may be quoted) -> Falcon id, or null. */
     fun idFromSsid(ssid: String?): String? = ssid?.trim()?.removeSurrounding("\"")?.takeIf(::isFalconId)
 

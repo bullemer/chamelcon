@@ -24,12 +24,18 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
     private lateinit var idField: EditText
     private lateinit var outMode: Spinner
     private lateinit var camera: Spinner
-    private lateinit var outUrl: EditText
+    private lateinit var destination: de.xbg.chamelcon.DestinationPicker
     private lateinit var srtInfo: TextView
     private lateinit var bcHost: EditText
     private lateinit var bcPassword: EditText
     private lateinit var wifiBox: LinearLayout
     private lateinit var wifiResult: TextView
+    private lateinit var hotspotName: TextView
+    private lateinit var hotspotPass: TextView
+    private lateinit var showPassBtn: android.widget.Button
+    private lateinit var joinBtn: android.widget.Button
+    private lateinit var hotspotResult: TextView
+    private var passVisible = false
     override val view: View
 
     init {
@@ -38,10 +44,15 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
         idField.setText(prefs.getString("falconId", ""))
         outMode.setSelection(if (prefs.getString("falconOut", "srt") == "srt") 0 else 1)
         camera.setSelection(StreamTarget.cameras.indexOf(prefs.getString("falconCamera", DEFAULT_SLOT)).coerceAtLeast(0))
-        outUrl.setText(prefs.getString("falconUrl", ""))
         bcHost.setText(prefs.getString("srtHost", ""))
         bcPassword.setText(prefs.getString("srtPassword", ""))
         showOutput()
+        idField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) = renderHotspot()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        renderHotspot()
     }
 
     var address: String
@@ -61,15 +72,27 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
         addView(hostField); addView(idField)
         addView(ui.note("\"Connect\" at the top finds the Falcon by itself. Enter address and id only if that fails."))
 
+        addView(ui.label("Falcon hotspot", bold = true).apply { setPadding(0, ui.dp(14), 0, 0) })
+        hotspotName = ui.label("").apply { setPadding(0, ui.dp(2), 0, 0) }
+        hotspotPass = ui.label("").apply { setPadding(0, ui.dp(2), 0, 0); setTextIsSelectable(true) }
+        addView(hotspotName); addView(hotspotPass)
+        showPassBtn = ui.button("Show password") { passVisible = !passVisible; renderHotspot() }
+        joinBtn = ui.button("Join Falcon hotspot") { joinHotspot() }
+        addView(ui.row(showPassBtn, ui.button("Copy") { copyPassword() }, joinBtn))
+        addView(ui.note("Every Falcon has its own hotspot (its id) and a fixed password worked out from it; it cannot be changed. " +
+            "\"Join\" connects only this app (Android asks once); mobile data stays on for sending to the internet."))
+        hotspotResult = ui.note("")
+        addView(hotspotResult)
+
         addView(ui.label("Send to", bold = true))
-        outMode = ui.spinner(listOf("broadcast-control (SRT)", "RTMP / other URL (e.g. YouTube)"))
+        outMode = ui.spinner(listOf("broadcast-control (SRT)", "YouTube · Facebook · Twitch · other URL"))
         addView(outMode)
         bcHost = ui.edit("broadcast-control address (laptop IP, or paste the srt:// link)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         camera = ui.spinner(StreamTarget.cameras)
         bcPassword = ui.password("Camera password (if set in broadcast-control)")
         srtInfo = ui.note("Camera slot in broadcast-control. Address and password are shared with the other camera screens.")
-        outUrl = ui.edit("rtmp://… or srt://…", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        addView(bcHost); addView(camera); addView(bcPassword); addView(srtInfo); addView(outUrl)
+        destination = de.xbg.chamelcon.DestinationPicker(context, prefs, "falcon")
+        addView(bcHost); addView(camera); addView(bcPassword); addView(srtInfo); addView(destination.view)
         outMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { showOutput(); save() }
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -85,12 +108,11 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
         addView(wifiResult)
     }
 
-    fun save() = prefs.edit()
+    fun save() = destination.save().let { prefs.edit() }
         .putString("falconHost", address)
         .putString("falconId", falconId)
         .putString("falconOut", if (toBroadcastControl) "srt" else "url")
         .putString("falconCamera", slot)
-        .putString("falconUrl", outUrl.text.toString().trim())
         // shared with the other screens: one broadcast-control address for all cameras
         .putString("srtHost", bcHost.text.toString().trim())
         .putString("srtPassword", bcPassword.text.toString().trim())
@@ -98,7 +120,7 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
 
     private fun showOutput() {
         listOf(bcHost, camera, bcPassword, srtInfo).forEach { it.visibility = if (toBroadcastControl) View.VISIBLE else View.GONE }
-        outUrl.visibility = if (toBroadcastControl) View.GONE else View.VISIBLE
+        destination.view.visibility = if (toBroadcastControl) View.GONE else View.VISIBLE
     }
 
     /** One line for the Live tab. */
@@ -106,15 +128,15 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
         val h = bcHost.text.toString().trim()
         if (h.isEmpty()) "To broadcast-control: set the address under Setup" else "To broadcast-control $h as $slot (destination: Setup)"
     } else {
-        val u = outUrl.text.toString().trim()
-        if (u.isEmpty()) "To an RTMP address: enter it under Setup" else "To ${u.substringBefore('?').take(60)} (destination: Setup)"
+        if (destination.target() == null) "To ${destination.selected.label}: ${destination.problem()} under Setup"
+        else "To ${destination.summary()} (destination: Setup)"
     }
 
-    fun outputProblem() = if (toBroadcastControl) "Set the broadcast-control address under Setup" else "Enter an rtmp:// or srt:// URL under Setup"
+    fun outputProblem() = if (toBroadcastControl) "Set the broadcast-control address under Setup" else (destination.problem().ifEmpty { "Only rtmp(s):// or srt:// work for the Falcon" } + " under Setup")
 
     /** URL for the relay, or null when the destination is missing or invalid. */
     fun outputTarget(): String? = if (toBroadcastControl) broadcastControl()?.url() else
-        outUrl.text.toString().trim().takeIf { Regex("^(rtmps?|srt)://.+", RegexOption.IGNORE_CASE).matches(it) }?.let(StreamTarget::normalize)
+        destination.target()?.takeIf { Regex("^(rtmps?|srt)://.+", RegexOption.IGNORE_CASE).matches(it) }  // what the relay can send
 
     private fun broadcastControl(): StreamTarget.Srt? = runCatching {
         StreamTarget.parseSrt(bcHost.text.toString().trim())?.let { l ->  // a pasted srt:// link
@@ -126,6 +148,72 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
         StreamTarget.Srt(h, p, slot, prefs.getInt("srtLatency", StreamTarget.DEFAULT_LATENCY_MS),
             prefs.getString("srtPassphrase", "") ?: "", bcPassword.text.toString().trim())
     }.getOrNull()?.takeIf { it.validate() == null }
+
+    // ---------------------------------------------------------------- Falcon hotspot
+    /** Id for the hotspot: the one entered/found, else the one joined. */
+    private fun hotspotId(): String? = falconId.takeIf(FalconProtocol::isFalconId)?.let(FalconProtocol::canonicalId) ?: FalconHotspot.ssid
+
+    fun renderHotspot() {
+        val id = hotspotId()
+        hotspotName.text = "Name: " + (id ?: "unknown — tap Connect at the top (finds it over Bluetooth) or enter the id")
+        hotspotPass.text = "Password: " + when {
+            id == null -> "—"
+            passVisible -> FalconProtocol.hotspotPassword(id)
+            else -> "•".repeat(11)
+        }
+        showPassBtn.text = if (passVisible) "Hide password" else "Show password"
+        // Always usable: a join that hangs (Falcon switched off) can be ended here.
+        joinBtn.text = when {
+            FalconHotspot.network != null -> "Leave hotspot"
+            FalconHotspot.joining -> "Stop joining"
+            else -> "Join Falcon hotspot"
+        }
+        if (FalconHotspot.network != null) hotspotResult.text = "This app is connected to \"${FalconHotspot.ssid}\"."
+    }
+
+    private fun copyPassword() {
+        val id = hotspotId() ?: run { hotspotResult.text = "No Falcon id yet"; return }
+        val cm = host.activity.getSystemService(android.content.ClipboardManager::class.java)
+        val clip = android.content.ClipData.newPlainText("Falcon hotspot password", FalconProtocol.hotspotPassword(id))
+        // Android 13+ hides sensitive clips in the clipboard preview.
+        clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        cm.setPrimaryClip(clip)
+        hotspotResult.text = "Password of $id copied"
+    }
+
+    private fun joinHotspot() {
+        if (FalconHotspot.active) {
+            val was = FalconHotspot.network != null
+            FalconHotspot.leave(host.activity)
+            hotspotResult.text = if (was) "Left the Falcon hotspot" else "Stopped"
+            renderHotspot(); return
+        }
+        val id = hotspotId()
+        if (id != null) { join(id); return }
+        // No id yet: the nearest Falcon over Bluetooth.
+        hotspotResult.text = "Looking for a Falcon over Bluetooth …"
+        host.bg({ hotspotResult.text = "Search failed: $it"; renderHotspot() }) {
+            val seen = FalconBle.scan(host.activity)
+            host.post {
+                val found = seen?.firstOrNull()?.advert?.id
+                when {
+                    seen == null -> { hotspotResult.text = "Bluetooth is off or not allowed: enter the Falcon id above"; renderHotspot() }
+                    found == null -> { hotspotResult.text = "No Falcon found nearby. Is it switched on?"; renderHotspot() }
+                    else -> { falconId = found; save(); join(found) }
+                }
+            }
+        }
+    }
+
+    /** Joins the hotspot of Falcon [id]; the screen connects once Android reports it (FalconHotspot.onChange). */
+    fun join(id: String) {
+        hotspotResult.text = "Joining $id … confirm in Android's dialog"
+        FalconHotspot.join(host.activity, id) { err ->
+            hotspotResult.text = err ?: "Joined $id"
+            renderHotspot()
+        }
+        renderHotspot()
+    }
 
     // ---------------------------------------------------------------- Wi-Fi
     override fun onShown() = loadWifi()

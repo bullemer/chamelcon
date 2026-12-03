@@ -54,6 +54,22 @@ class FalconDepayTest {
         assertEquals(48_000, r.audio[0].second)
     }
 
+    /** Firmware 6.2.1 packs two AAC frames per RTP packet, each with its own header (seen in captures). */
+    @Test fun twoAudioFramesPerPacket() {
+        val got = ArrayList<Pair<ByteArray, Long>>()
+        val d = FalconDepay(object : FalconDepay.Sink {
+            override fun onVideo(nals: List<ByteArray>, keyFrame: Boolean, ptsMs: Long, sps: ByteArray?, pps: ByteArray?) {}
+            override fun onAudio(aac: ByteArray, ptsMs: Long, sampleRate: Int, channels: Int) { got.add(aac to ptsMs) }
+        })
+        // header{payloadLength=3, timestamp=21246 µs} / header{payloadLength=2, timestamp=42580 µs}
+        val h1 = b(0x08, 0x03, 0x10, 0xFE, 0xA5, 0x01)
+        val h2 = b(0x08, 0x02, 0x10, 0xD4, 0xCC, 0x02)
+        d.push(rtp(1235, 98, 42, b(h1.size) + h1 + b(0x21, 0x1B, 0x4F) + b(h2.size) + h2 + b(0x21, 0x2B)))
+        assertEquals(2, got.size)
+        assertArrayEquals(b(0x21, 0x1B, 0x4F), got[0].first); assertEquals(21L, got[0].second)
+        assertArrayEquals(b(0x21, 0x2B), got[1].first); assertEquals(42L, got[1].second)
+    }
+
     @Test fun splitsAnnexB() {
         val nals = FalconDepay.splitAnnexB(b(0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x65, 3))
         assertEquals(3, nals.size)

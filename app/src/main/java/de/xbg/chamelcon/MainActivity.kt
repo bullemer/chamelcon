@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         const val AXIS_PITCH = 1
         const val AIM_SPEED = 200   // remote: 100 slow / 400 fast
         const val RETRY_MS = 3000L
+        const val PLATFORM_RETRY_MAX_MS = 10_000L
         /** No connection after this long: start over with a fresh connection (seen stuck at "connecting"). */
         const val CONNECT_TIMEOUT_MS = 15_000L
         const val STOP_SETTLE_MS = 1500L
@@ -51,7 +52,11 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
 
     private lateinit var preview: SurfaceView
-    private lateinit var url: EditText
+    private lateinit var destination: DestinationPicker
+    private lateinit var cloudRecord: android.widget.CheckBox
+    private lateinit var cloudSummary: TextView
+    private val cloudController = de.xbg.chamelcon.cloud.CloudRecordController()
+    private var cloudRecording: de.xbg.chamelcon.cloud.CloudRecording? = null
     private lateinit var protocol: RadioGroup
     private lateinit var srtBox: LinearLayout
     private lateinit var urlBox: LinearLayout
@@ -82,6 +87,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private var wantStream = false
     private var currentTarget = ""
     private var attempts = 0
+    private var retryPendingUntil = 0L  // elapsedRealtime; platform targets only (see reconnect)
     private var tally: String? = null
     private val retryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var tallyFrame: View
@@ -136,7 +142,6 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         })
 
         preview = findViewById(R.id.preview)
-        url = findViewById(R.id.url)
         protocol = findViewById(R.id.protocol)
         srtBox = findViewById(R.id.srtBox)
         urlBox = findViewById(R.id.urlBox)
@@ -193,7 +198,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         setupModeAndQuality()
         setupPinchZoom()
 
-        url.setText(prefs.getString("url", ""))
+        setupDestination()
         setupSrtFields()
         findViewById<Button>(R.id.saveSrt).setOnClickListener {
             try {
@@ -339,7 +344,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun changeMode(m: CamMode) {
         if (m == role) return
-        if (stream?.isStreaming == true) {
+        // wantStream / isRecording: between connection attempts the stream is "not streaming"
+        // while a cloud recording keeps the encoders running.
+        if (stream?.isStreaming == true || stream?.isRecording == true || wantStream) {
             toast("Stop the stream to change the camera mode")
             camMode.check(radioOf(role))
             return
@@ -410,7 +417,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     /** New resolution and/or codec; only while not streaming. Returns false if refused/failed. */
     private fun reconfigureVideo(q: VideoQuality, h265: Boolean): Boolean {
         val s = stream
-        if (s != null && s.isStreaming) {
+        if (s != null && (s.isStreaming || s.isRecording || wantStream)) {
             toast("Stop the stream to change resolution or codec")
             resolution.setSelection(VideoQuality.all.indexOf(quality))
             return false
@@ -448,6 +455,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             fps = VideoQuality.FPS, iFrameInterval = 1, rotation = CameraHelper.getCameraOrientation(this))
     } catch (e: IllegalArgumentException) {
         android.util.Log.w("Chamelcon", "prepareVideo ${quality.id} failed", e)
+        false
+    } catch (e: IllegalStateException) {  // encoders still running (stream or recording)
+        android.util.Log.w("Chamelcon", "prepareVideo ${quality.id} refused", e)
         false
     }
 
@@ -514,6 +524,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         super.onStop()
         foreground = false
         refreshLink()
+        if (::destination.isInitialized) {  // a typed stream key and the choice SRT/platform must survive leaving the screen
+            destination.save()
+            prefs.edit().putString("protocol", if (useSrt) "srt" else "url").apply()
+        }
         wasStopped = true
     }
 
@@ -528,6 +542,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         super.onStart()
         foreground = true
         refreshLink()
+        refreshCloudSummary()
         if (wasStopped) {
             wasStopped = false
             if (cameraNeedsRecovery()) recoverCamera()
@@ -564,6 +579,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         wantStream = true
         currentTarget = target
         attempts = 0
+        retryPendingUntil = 0
         configureClient(s)
         connected = false
         // RootEncoder's SRT disconnect runs on after stopStream() and cancels a connection
@@ -572,9 +588,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         retryHandler.postDelayed({ if (wantStream && !s.isStreaming) s.startStream(target) }, wait)
         armWatchdog()
         resolution.isEnabled = false
-        setStreamUi(true, "Stream: connecting to ${target.substringBefore('?')}…")
+        setStreamUi(true, "Stream: connecting to ${Destination.display(target)}…")
         // Keeps camera, microphone and network alive in the background and with the screen off.
         StreamService.show(this, "Connecting to ${shortTarget()}…")
+        startCloudRecording(s)
         refreshLink()
     }
 
@@ -588,6 +605,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         wantStream = false
         retryHandler.removeCallbacksAndMessages(null)
         stream?.let { if (it.isStreaming) { it.stopStream(); stoppedAt = android.os.SystemClock.elapsedRealtime() } }
+        stopCloudRecording()
         StreamService.stop(this)
         setStreamUi(false, text)
     }
@@ -596,18 +614,28 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private fun reconnect(reason: String) {
         val s = stream ?: return
         if (!wantStream) return
+        // SRT to the laptop at the pitch: every 3 s, as before. Public servers (YouTube, Facebook,
+        // Twitch, any RTMP): one failed attempt reports several times, and a wrong key would be
+        // retried about once a second, which platforms answer with a block. So one retry at a
+        // time, and the pause grows to 10 s (below the 15 s watchdog).
+        val srt = currentTarget.startsWith("srt://", ignoreCase = true)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!srt && now < retryPendingUntil) return
         attempts++
         connected = false
         armWatchdog()
-        val status = "Stream: reconnecting (attempt $attempts) — $reason"
-        if (s.getStreamClient().reTry(RETRY_MS, reason, null)) {
+        val wait = if (srt) RETRY_MS else (RETRY_MS * attempts).coerceAtMost(PLATFORM_RETRY_MAX_MS)
+        if (!srt) retryPendingUntil = now + wait
+        val hint = Destination.platformOf(currentTarget)?.takeIf { attempts >= 3 }?.let { " — check the ${it.label} stream key" } ?: ""
+        val status = "Stream: reconnecting (attempt $attempts) — $reason$hint"
+        if (s.getStreamClient().reTry(wait, reason, null)) {
             setStreamUi(true, status)
         } else {
             if (s.isStreaming) s.stopStream()
             setStreamUi(true, status)
             retryHandler.postDelayed({
                 if (wantStream && !s.isStreaming) { configureClient(s); s.startStream(currentTarget) }
-            }, RETRY_MS)
+            }, wait)
         }
         StreamService.show(this, "Reconnecting to ${shortTarget()} (attempt $attempts)")
     }
@@ -632,8 +660,72 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         retryHandler.postDelayed(watchdog, CONNECT_TIMEOUT_MS)
     }
 
+    // ---------------------------------------------------------------- destination + cloud recording
+
+    /** YouTube / Facebook / Twitch / URL picker in place of the plain URL field. */
+    private fun setupDestination() {
+        destination = DestinationPicker(this, prefs, "main")
+        urlBox.removeAllViews()
+        urlBox.addView(destination.view)
+        val parent = urlBox.parent as LinearLayout
+        val ui = de.xbg.chamelcon.falcon.FalconUi(this)
+        cloudRecord = android.widget.CheckBox(this).apply {
+            text = "Also record to the cloud"; setTextColor(android.graphics.Color.WHITE); textSize = 13f
+            // Taps only: a checked-change listener would also fire when refreshCloudSummary() sets the box.
+            setOnClickListener {
+                val c = de.xbg.chamelcon.cloud.CloudConfig.setEnabled(this@MainActivity, isChecked)
+                if (isChecked && !c.ready) de.xbg.chamelcon.cloud.CloudActivity.open(this@MainActivity)
+                refreshCloudSummary()
+            }
+        }
+        cloudSummary = ui.note("")
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(cloudRecord, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(ui.button("Cloud …") { de.xbg.chamelcon.cloud.CloudActivity.open(this@MainActivity) })
+        }
+        val at = parent.indexOfChild(urlBox) + 1
+        parent.addView(row, at)
+        parent.addView(cloudSummary, at + 1)
+        refreshCloudSummary()
+    }
+
+    private fun refreshCloudSummary() {
+        if (!::cloudRecord.isInitialized) return
+        val c = de.xbg.chamelcon.cloud.CloudConfig.load(this)
+        if (cloudRecord.isChecked != c.enabled) cloudRecord.isChecked = c.enabled
+        cloudSummary.text = cloudRecording?.let { "Recording: ${it.summary}" } ?: de.xbg.chamelcon.cloud.CloudActivity.summary(this)
+    }
+
+    /** Records the stream's encoded frames in pieces for the cloud (no second encoder). */
+    private fun startCloudRecording(s: GenericStream) {
+        if (cloudRecording != null || !de.xbg.chamelcon.cloud.CloudRecording.wanted(this)) return
+        try {
+            val r = de.xbg.chamelcon.cloud.CloudRecording(this, role.key, expectAudio = true) { msg -> runOnUiThread { toast(msg); refreshCloudSummary() } }
+            if (!s.isRecording) s.setRecordController(cloudController)
+            cloudController.recording = r
+            s.startRecord(r.dir.path, null, object : com.pedro.library.base.recording.RecordController.Listener {
+                override fun onStatusChange(status: com.pedro.library.base.recording.RecordController.Status) {}
+            })
+            cloudRecording = r
+        } catch (e: Exception) {
+            android.util.Log.w("Chamelcon", "cloud recording", e)
+            cloudController.recording?.stop(); cloudController.recording = null
+            toast("Cloud recording could not start: ${e.message}")
+        }
+        refreshCloudSummary()
+    }
+
+    private fun stopCloudRecording() {
+        val r = cloudRecording ?: return
+        cloudRecording = null
+        stream?.let { if (it.isRecording) it.stopRecord() }
+        r.stop()  // no-op when stopRecord() already did it
+        refreshCloudSummary()
+    }
+
     private fun shortTarget(): String = StreamTarget.parseSrt(currentTarget)?.let { "${it.camera} @ ${it.host}" }
-        ?: currentTarget.substringBefore('?')
+        ?: Destination.display(currentTarget)
 
     /** Tally from broadcast-control: frame + badge, short vibration when going on air. */
     private fun showTally(t: String?) {
@@ -745,27 +837,23 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     /** URL for RootEncoder, or null (with a toast) when the input is invalid. */
     private fun streamTarget(): String? {
-        if (hevc && !useSrt && !url.text.toString().trim().startsWith("srt://", ignoreCase = true)) {
-            toast("H.265 only works over SRT — choose H.264 for RTMP/RTSP")
-            return null
-        }
         if (useSrt) {
             val t = srtSettings()
             t.validate()?.let { toast(it); return null }
             return t.url()
         }
-        val target = url.text.toString().trim()
-        if (!Regex("^(rtmps?|rtsps?|srt|udp)://.+").matches(target)) {
-            toast("Enter a stream URL starting with rtmp://, rtsp:// or srt://")
+        val target = destination.target() ?: run { toast(destination.problem()); return null }
+        if (hevc && !target.startsWith("srt://", ignoreCase = true)) {
+            toast("${destination.selected.label} needs H.264: switch the codec from H.265 to H.264")
             return null
         }
-        return StreamTarget.normalize(target)
+        return target
     }
 
     private fun saveSrtFields() {
         prefs.edit()
             .putString("protocol", if (useSrt) "srt" else "url")
-            .putString("url", url.text.toString().trim())
+            .also { destination.save() }
             .putString("srtHost", srtHost.text.toString().trim())
             .putString("srtCamera_${role.key}", StreamTarget.cameras[srtCamera.selectedItemPosition.coerceAtLeast(0)])
             .putInt("srtLatency", srtLatency.text.toString().toIntOrNull() ?: StreamTarget.DEFAULT_LATENCY_MS)
@@ -850,7 +938,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             val changed = bps != videoBitrate()
             remoteKbps = c.kbps
             if (changed && s != null) {
-                if (s.isStreaming) s.setVideoBitrateOnFly(bps) else reconfigureVideo(quality, hevc)
+                if (s.isStreaming || s.isRecording) s.setVideoBitrateOnFly(bps) else reconfigureVideo(quality, hevc)
                 toast("Dashboard: %.1f Mbit/s".format(bps / 1_000_000.0))
             }
             markSynced()
@@ -916,6 +1004,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private fun setStreamUi(on: Boolean, text: String) {
         btnStream.text = if (on) "Stop stream" else "Start stream"
         if (!on) refreshLink()
+        refreshCloudSummary()
         resolution.isEnabled = !on
         streamStatus.text = text
         liveBadge.visibility = if (on && text.startsWith("Stream: live")) View.VISIBLE else View.GONE
@@ -1216,6 +1305,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         gimbal.disconnect()
         stream?.let {
             if (it.isStreaming) it.stopStream()
+            stopCloudRecording()
             if (it.isOnPreview) it.stopPreview()
             it.release()
         }

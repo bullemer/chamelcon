@@ -1,0 +1,74 @@
+package de.xbg.chamelcon
+
+/**
+ * Live platforms reachable with a stream key. The user copies the key from the platform's
+ * dashboard; the app adds the platform's ingest server. A pasted full rtmp(s):// URL is used
+ * as it is (e.g. a backup server or a regional ingest).
+ *
+ * All servers use RTMPS (TLS), so the stream key does not travel in plain text.
+ * They take H.264 + AAC only; key frames every 1-2 s (the app uses 1 s).
+ */
+object Destination {
+    enum class Platform(val key: String, val label: String, val server: String?, val keyHelp: String) {
+        YOUTUBE("youtube", "YouTube", "rtmps://a.rtmps.youtube.com/live2",
+            "YouTube Studio → Create → Go live → Stream → \"Stream key\". Up to 1080p."),
+        FACEBOOK("facebook", "Facebook", "rtmps://live-api-s.facebook.com:443/rtmp",
+            "Facebook → Live video → Streaming software → \"Stream key\". Max. 1080p, 30 fps, about 6 Mbit/s."),
+        TWITCH("twitch", "Twitch", "rtmps://ingest.global-contribute.live-video.net/app",
+            "Twitch Creator Dashboard → Settings → Stream → \"Primary stream key\". Keep it at 6 Mbit/s or less."),
+        URL("url", "Other (RTMP/SRT URL)", null,
+            "Full address incl. key, e.g. rtmp://server/app/key or srt://host:port?streamid=…");
+
+        companion object {
+            fun of(key: String?) = entries.firstOrNull { it.key == key } ?: YOUTUBE
+        }
+    }
+
+    private val urlPattern = Regex("^(rtmps?|rtsps?|srt|udp)://.+", RegexOption.IGNORE_CASE)
+
+    /** URL for the encoder, or null when [input] (key or URL) is unusable; see [problem]. */
+    fun url(p: Platform, input: String): String? {
+        val s = input.trim()
+        if (problem(p, s) != null) return null
+        if (urlPattern.matches(s)) return StreamTarget.normalize(s)  // checked by problem()
+        return "${p.server}/$s"
+    }
+
+    /** What is wrong with [input] for [p], or null. */
+    fun problem(p: Platform, input: String): String? {
+        val s = input.trim()
+        return when {
+            s.isEmpty() -> if (p == Platform.URL) "Enter the stream URL" else "Enter the ${p.label} stream key"
+            // An srt:// link is parsed (host, port); a mistyped one must not crash the screen.
+            urlPattern.matches(s) -> try { StreamTarget.normalize(s); null } catch (e: IllegalArgumentException) {
+                "Stream URL: ${e.message ?: "invalid address"}"
+            }
+            p == Platform.URL -> "The URL must start with rtmp://, rtmps://, rtsp:// or srt://"
+            s.contains("://") -> "That is not a stream key; paste only the key (or a full rtmp:// URL)"
+            s.any { it.isWhitespace() } -> "The stream key must not contain spaces"
+            else -> null
+        }
+    }
+
+    /**
+     * Address safe to show in the status line and the notification: the stream key (last path
+     * segment of an RTMP URL, or the query) is left out.
+     */
+    fun display(url: String): String {
+        val s = url.trim()
+        val scheme = s.substringBefore("://", "").lowercase()
+        if (scheme.isEmpty()) return s
+        val rest = s.substringAfter("://")
+        // Without user:password@ (RTSP/RTMP credentials).
+        val host = rest.substringBefore('/').substringBefore('?').substringAfterLast('@')
+        platformOf(s)?.let { return it.label }
+        return when (scheme) {
+            "rtmp", "rtmps", "rtsp", "rtsps" -> if (rest.contains('/')) "$scheme://$host/…" else "$scheme://$host"
+            else -> "$scheme://$host"
+        }
+    }
+
+    /** The platform whose ingest server [url] uses, if any. */
+    fun platformOf(url: String): Platform? =
+        Platform.entries.firstOrNull { p -> p.server != null && url.trim().startsWith(p.server + "/", ignoreCase = true) }
+}

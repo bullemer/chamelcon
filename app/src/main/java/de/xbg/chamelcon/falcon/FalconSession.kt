@@ -19,6 +19,9 @@ class FalconSession(
     private val localIp: String,
     private val basePort: Int,
     private val socketFactory: SocketFactory?,
+    /** Network to the Falcon when it is not reached over the default route (see [FalconNet.createOn]). */
+    private val network: android.net.Network?,
+    private val net: FalconNet,
     sink: FalconDepay.Sink,
     private val onStatus: (String) -> Unit,
 ) {
@@ -61,7 +64,8 @@ class FalconSession(
             // (the port is announced to the Falcon in _startPushStream anyway).
             for (port in basePort until basePort + 20) {
                 val sock = SrtSocket()
-                try { sock.setSockFlag(SockOpt.RCVSYN, true); sock.bind("0.0.0.0", port); sock.listen(1); lsock = sock; srtPort = port; break }
+                // The UDP socket is created by bind(): tie it to the Falcon's network there.
+                try { sock.setSockFlag(SockOpt.RCVSYN, true); net.createOn(network) { sock.bind("0.0.0.0", port) }; sock.listen(1); lsock = sock; srtPort = port; break }
                 catch (e: Exception) { runCatching { sock.close() } }
             }
             val listen = lsock ?: error("no free port for the video ($basePort–${basePort + 19})")

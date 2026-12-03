@@ -88,23 +88,55 @@ class FalconDepay(private val sink: Sink) {
         sink.onVideo(keep, key, ts, sps, pps)
     }
 
-    private fun audio(p: ByteArray, off: Int, end: Int, ts: Long) {
-        val (hLen, hStart) = FalconProtocol.readVarint(p, off, end) ?: return
-        val hEnd = hStart + hLen.toInt()
-        if (hEnd > end) return
-        var sampleRate = 48_000; var channels = 2
-        // walk AudioPayloadHeader for codecConfig (field 3)
-        var i = hStart
-        while (i < hEnd) {
-            val (key, a) = FalconProtocol.readVarint(p, i, hEnd) ?: break
+    /**
+     * One RTP packet carries several AAC frames (two on firmware 6.2.1), each as
+     * varint length + AudioPayloadHeader{payloadLength, timestamp µs, codecConfig} + raw AAC
+     * of payloadLength bytes. Treating the rest of the packet as one frame breaks every frame.
+     */
+    private fun audio(p: ByteArray, off: Int, end: Int, rtpTs: Long) {
+        var pos = off
+        while (pos < end) {
+            val (hLen, hStart) = FalconProtocol.readVarint(p, pos, end) ?: return
+            val hEnd = hStart + hLen.toInt()
+            if (hLen <= 0 || hEnd > end) return
+            val h = parseAudioHeader(p, hStart, hEnd)
+            val len = h.payloadLength.takeIf { it > 0 } ?: (end - hEnd)  // no length: the rest
+            val fEnd = hEnd + len
+            if (fEnd > end) return
+            if (h.channels != null) channels = h.channels
+            if (h.sampleRate != null) sampleRate = h.sampleRate
+            if (fEnd > hEnd) {  // a header without payload carries no frame
+                audioFrames++
+                sink.onAudio(p.copyOfRange(hEnd, fEnd), h.timestampUs?.let { it / 1000 } ?: rtpTs, sampleRate, channels)
+            }
+            pos = fEnd
+        }
+    }
+
+    private var sampleRate = 48_000
+    private var channels = 2
+
+    private class AudioHeader(val payloadLength: Int, val timestampUs: Long?, val sampleRate: Int?, val channels: Int?)
+
+    private fun parseAudioHeader(p: ByteArray, from: Int, to: Int): AudioHeader {
+        var len = 0; var ts: Long? = null; var rate: Int? = null; var ch: Int? = null
+        var i = from
+        while (i < to) {
+            val (key, a) = FalconProtocol.readVarint(p, i, to) ?: break
             i = a
             val f = (key shr 3).toInt(); val w = (key and 7).toInt()
-            if (w == 0) { i = (FalconProtocol.readVarint(p, i, hEnd) ?: break).second; continue }
+            if (w == 0) {
+                val (v, b) = FalconProtocol.readVarint(p, i, to) ?: break
+                i = b
+                if (f == 1) len = v.toInt()
+                if (f == 2) ts = v
+                continue
+            }
             if (w != 2) break
-            val (l, s) = FalconProtocol.readVarint(p, i, hEnd) ?: break
-            val e = s + l.toInt()
-            if (f == 3) {
-                var j = s
+            val (l, st) = FalconProtocol.readVarint(p, i, to) ?: break
+            val e = st + l.toInt()
+            if (f == 3) {  // AudioCodecConfig{format 1, sampleRate 2, channels 3, asc 4}
+                var j = st
                 while (j < e) {
                     val (k2, b) = FalconProtocol.readVarint(p, j, e) ?: break
                     j = b
@@ -112,8 +144,8 @@ class FalconDepay(private val sink: Sink) {
                     if (w2 == 0) {
                         val (v, c) = FalconProtocol.readVarint(p, j, e) ?: break
                         j = c
-                        if (f2 == 2) sampleRate = v.toInt()
-                        if (f2 == 3) channels = v.toInt()
+                        if (f2 == 2) rate = v.toInt()
+                        if (f2 == 3) ch = v.toInt()
                     } else if (w2 == 2) {
                         val (l2, c) = FalconProtocol.readVarint(p, j, e) ?: break
                         j = c + l2.toInt()
@@ -122,9 +154,7 @@ class FalconDepay(private val sink: Sink) {
             }
             i = e
         }
-        if (hEnd >= end) return
-        audioFrames++
-        sink.onAudio(p.copyOfRange(hEnd, end), ts, sampleRate, channels)
+        return AudioHeader(len, ts, rate, ch)
     }
 
     companion object {
