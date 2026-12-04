@@ -36,6 +36,16 @@
 
 ---
 
+## New in 0.23.1 (fixes)
+
+- The Falcon's SD card status no longer freezes after formatting the card.
+- Cloud recording: an upload the bucket refuses for good is cancelled instead of left in the
+  bucket; an interrupted upload resumes reliably; a picture format change during recording can
+  no longer leave an unplayable piece; a briefly unreadable storage key no longer switches
+  uploading off until the app restarts.
+- The microphone list no longer crashes on Android 8; a Falcon stream that cannot start says why
+  instead of closing the app.
+
 ## New in 0.23
 
 - **The Falcon streams by itself**: under Live → Sent by, choose "The Falcon itself". The Falcon
