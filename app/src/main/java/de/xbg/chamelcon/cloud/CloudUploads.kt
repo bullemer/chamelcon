@@ -66,7 +66,7 @@ object CloudUploads {
     /** Removes what a killed app left behind: unfinished pieces (not playable) and empty folders. */
     private fun cleanUp(ctx: Context) {
         root(ctx).listFiles().orEmpty().filter { it.isDirectory && it != activeSession }.forEach { d ->
-            d.listFiles().orEmpty().filter { it.name.endsWith(".part") || it.name == LEGACY_MARKER }.forEach { it.delete() }
+            d.listFiles().orEmpty().filter { it.name.endsWith(".part") || it.name.endsWith(".upload.tmp") || it.name == LEGACY_MARKER }.forEach { it.delete() }
             if (d.listFiles().isNullOrEmpty()) d.delete()
         }
     }
@@ -203,7 +203,7 @@ object CloudUploads {
                     ?.takeIf { it.optString("key") == key && it.optInt("part") == PART }
                 if (st == null) {
                     st = JSONObject().put("key", key).put("part", PART).put("uploadId", client.createMultipart(key, "video/mp4")).put("etags", JSONArray())
-                    stateFile.writeText(st.toString())
+                    writeAtomically(stateFile, st.toString())
                 }
                 val uploadId = st.getString("uploadId")
                 val etags = st.getJSONArray("etags")
@@ -217,7 +217,7 @@ object CloudUploads {
                             val l = minOf(PART.toLong(), len - (n - 1).toLong() * PART).toInt()
                             raf.readFully(buf, 0, l)
                             etags.put(client.uploadPart(key, uploadId, n, buf, l))
-                            stateFile.writeText(st.toString())
+                            writeAtomically(stateFile, st.toString())
                             progress = n.toFloat() / parts
                             tryForeground("Uploading ${f.parentFile!!.name}/${f.name}: ${(progress * 100).toInt()} %")
                         }
@@ -225,6 +225,9 @@ object CloudUploads {
                     client.complete(key, uploadId, List(etags.length()) { etags.getString(it) })
                 } catch (e: S3Client.S3Error) {
                     if (e.code == "NoSuchUpload") { stateFile.delete(); throw IOException("upload expired, starting the piece again") }
+                    // The bucket refuses for good (key, rights, region): drop the half upload so it
+                    // does not lie in the bucket unseen (and cost), and start clean once settings are fixed.
+                    if (e.permanent) { runCatching { client.abort(key, uploadId) }; stateFile.delete() }
                     throw e
                 }
             }
@@ -235,11 +238,18 @@ object CloudUploads {
             f.parentFile?.takeIf { d -> d != activeSession && d.listFiles().isNullOrEmpty() }?.delete()
         }
 
+        /** Temp file + rename, so a crash mid-write never leaves a half-written resume state. */
+        private fun writeAtomically(f: File, text: String) {
+            val tmp = File(f.path + ".tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) throw IOException("could not save ${f.name}") }
+        }
+
         /** Keeps a long upload running as a foreground job (allowed while the app streams or is open). */
         private fun tryForeground(text: String) {
             runCatching {
                 val nm = applicationContext.getSystemService(NotificationManager::class.java)
-                if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null)
+                if (nm.getNotificationChannel(CHANNEL) == null)
                     nm.createNotificationChannel(NotificationChannel(CHANNEL, "Cloud upload", NotificationManager.IMPORTANCE_LOW))
                 val n = NotificationCompat.Builder(applicationContext, CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_sys_upload)

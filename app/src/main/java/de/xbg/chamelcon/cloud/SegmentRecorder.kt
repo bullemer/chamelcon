@@ -79,7 +79,19 @@ class SegmentRecorder(
         if (!queue.offer(Cmd.Stop, 2, TimeUnit.SECONDS)) { queue.clear(); queue.offer(Cmd.Stop) }
     }
 
-    private fun offer(c: Cmd) { if (running) queue.offer(c, 1, TimeUnit.SECONDS) }
+    /**
+     * A format change must never be lost: frames after it would be written against the old
+     * SPS/PPS and the piece would not play. If the writer is backed up, the queued samples
+     * (old format, already late) are dropped instead and video restarts at the next key frame.
+     */
+    private fun offer(c: Cmd) {
+        if (!running || queue.offer(c, 1, TimeUnit.SECONDS)) return
+        val backlog = ArrayList<Cmd>()
+        queue.drainTo(backlog)
+        dropUntilKey = true
+        backlog.filter { it !is Cmd.S }.forEach { queue.offer(it) }
+        queue.offer(c)
+    }
 
     private fun loop() {
         try { loopInner() } finally { onFinished() }
