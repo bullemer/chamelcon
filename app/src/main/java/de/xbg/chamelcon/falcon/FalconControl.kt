@@ -38,7 +38,7 @@ class FalconControl(
     @Volatile private var boundaryStartAt = 0L
     private var thread: Thread? = null
 
-    private fun update(f: (State) -> State) { synchronized(this) { state = f(state) }; onChange(state) }
+    private fun update(f: (State) -> State) { onChange(synchronized(this) { f(state).also { state = it } }) }
 
     fun start() {
         running = true
@@ -137,11 +137,6 @@ class FalconControl(
         return recordParams()
     }
 
-    fun setRotationRange(degrees: Int): FalconStatus.RecordParams? = changeRecordParams {
-        if (it.rotationRange == de.xbg.chamelcon.Tuning.FALCON_NO_LIMIT) throw IllegalStateException("this sport mode has no rotation limit")
-        it.withRotationRange(degrees)
-    }
-
     /** Anti-flicker choices of this Falcon (0 auto, 1 = 50 Hz, 2 = 60 Hz); null without an answer. Blocking. */
     fun flickerChoices(): List<Int>? = link?.request("CRR", "CRA", byteArrayOf(1), 4000)?.let(FalconStatus::parseFlickerList)
 
@@ -221,9 +216,6 @@ class FalconControl(
 
     /** Switches the Falcon off (it stops a recording first). True when it confirmed. Blocking. */
     fun powerOff(): Boolean = link?.request("CXR", "CXA", byteArrayOf(0), 5000) != null
-
-    /** Pan and tilt in degrees (DFR -> DFA); null without an answer. Blocking. */
-    fun motorAngles(): Pair<Double, Double>? = link?.request("DFR", "DFA", ByteArray(0), 3000)?.let(FalconStatus::parseMotorAngles)
 
     /** One JSON request to the scoreboard; the answer text, or an exception. Blocking. */
     fun scoreboard(req: String, json: String): String {

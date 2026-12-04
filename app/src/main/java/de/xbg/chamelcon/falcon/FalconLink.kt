@@ -5,6 +5,8 @@ import org.eclipse.paho.client.mqttv3.MqttClient
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
@@ -36,20 +38,22 @@ class FalconLink(host: String, socketFactory: SocketFactory? = null) : AutoClose
 
     fun publish(topic: String, payload: ByteArray) = client.publish(topic, payload, 0, false)
 
-    fun subscribe(filter: String, handler: (topic: String, payload: ByteArray) -> Unit) =
-        client.subscribe(filter, 0, IMqttMessageListener { t, m -> handler(t, m.payload) })
+    private val router: TopicRouter = TopicRouter(
+        sub = { f -> client.subscribe(f, 0, IMqttMessageListener { t, m -> router.deliver(f, t, m.payload) }) },
+        unsub = { f -> runCatching { client.unsubscribe(f) } })
 
-    fun unsubscribe(filter: String) = runCatching { client.unsubscribe(filter) }
+    /** The standing handler for [filter]; replaces an earlier one. Requests on the same topic share it. */
+    fun subscribe(filter: String, handler: (topic: String, payload: ByteArray) -> Unit) = router.setHandler(filter, handler)
 
-    /** Publish [req] and wait for the first message on [resp]; null on timeout. */
-    fun request(req: String, resp: String, payload: ByteArray, timeoutMs: Long = 3000): ByteArray? {
-        val q = LinkedBlockingQueue<ByteArray>()
-        subscribe(resp) { _, p -> q.offer(p) }
-        try {
-            publish(req, payload)
-            return q.poll(timeoutMs, TimeUnit.MILLISECONDS)
-        } finally { unsubscribe(resp) }
-    }
+    fun unsubscribe(filter: String) = router.setHandler(filter, null)
+
+    /**
+     * Publish [req] and wait for the first message on [resp]; null on timeout.
+     * The Falcon's answers carry no request id, so requests waiting on the same answer topic run
+     * one after the other; a standing [subscribe] on that topic keeps working throughout.
+     */
+    fun request(req: String, resp: String, payload: ByteArray, timeoutMs: Long = 3000): ByteArray? =
+        router.await(resp, timeoutMs) { publish(req, payload) }
 
     fun firmwareVersion(): String? = request("AZR", "AZA", byteArrayOf(1))?.let(FalconProtocol::parseVersion)
 
@@ -78,5 +82,59 @@ class FalconLink(host: String, socketFactory: SocketFactory? = null) : AutoClose
     override fun close() {
         runCatching { if (client.isConnected) client.disconnect(1000) }
         runCatching { client.close(true) }
+    }
+}
+
+/**
+ * One broker subscription per topic, shared by a standing handler and waiting requests, so a
+ * finished request no longer unsubscribes a topic someone else still listens to.
+ * [sub]/[unsub] talk to the broker; [deliver] is called with every message for a subscribed filter.
+ */
+internal class TopicRouter(private val sub: (String) -> Unit, private val unsub: (String) -> Unit) {
+    private class Route {
+        @Volatile var handler: ((String, ByteArray) -> Unit)? = null
+        val waiters = CopyOnWriteArrayList<LinkedBlockingQueue<ByteArray>>()
+        val turn = Any()
+    }
+    private val routes = ConcurrentHashMap<String, Route>()
+    private val lock = Any()
+
+    fun deliver(filter: String, topic: String, payload: ByteArray) {
+        val r = routes[filter] ?: return
+        for (w in r.waiters) w.offer(payload)
+        r.handler?.invoke(topic, payload)
+    }
+
+    fun setHandler(filter: String, handler: ((String, ByteArray) -> Unit)?) {
+        if (handler != null) attach(filter) { it.handler = handler } else detach(filter) { it.handler = null }
+    }
+
+    /** Runs [send], then waits for the next message on [filter]; one waiter per topic at a time. */
+    fun await(filter: String, timeoutMs: Long, send: () -> Unit): ByteArray? {
+        val turn = synchronized(lock) { routes.getOrPut(filter) { Route() } }.turn
+        synchronized(turn) {
+            val q = LinkedBlockingQueue<ByteArray>()
+            attach(filter) { it.waiters.add(q) }
+            try {
+                send()
+                return q.poll(timeoutMs, TimeUnit.MILLISECONDS)
+            } finally { detach(filter) { it.waiters.remove(q) } }
+        }
+    }
+
+    private val Route.subscribed get() = handler != null || waiters.isNotEmpty()
+
+    private fun attach(filter: String, edit: (Route) -> Unit) = synchronized(lock) {
+        val r = routes.getOrPut(filter) { Route() }
+        val was = r.subscribed
+        edit(r)
+        if (!was) try { sub(filter) } catch (e: Exception) { r.handler = null; r.waiters.clear(); throw e }
+    }
+
+    private fun detach(filter: String, edit: (Route) -> Unit) = synchronized(lock) {
+        val r = routes[filter] ?: return@synchronized
+        val was = r.subscribed
+        edit(r)
+        if (was && !r.subscribed) unsub(filter)
     }
 }
