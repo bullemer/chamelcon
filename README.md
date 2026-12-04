@@ -8,7 +8,7 @@
   <b>Cham</b>eleon + Fal<b>con</b>: a small Android app for live streaming with XbotGo cameras:<br>
   the <b>Chameleon</b> gimbal tracks while your phone streams, or the <b>Falcon</b> films<br>
   and your phone forwards its picture: to <b>YouTube, Facebook, Twitch</b> or your own server<br>
-  (SRT, RTMP, RTSP), with optional <b>recording to your own cloud storage</b>.
+  (SRT, RTMP, RTSP), with <b>recording to the phone</b> or to <b>your own cloud storage</b>.
 </p>
 
 <p align="center">
@@ -33,6 +33,22 @@
 
 ---
 
+## New in 0.21
+
+- **[Recording to the phone](#recording-to-the-phone-all-three-ways)** in all three modes, straight into
+  the gallery. "Record only" works without any cloud storage.
+- **[Mute and microphone choice](#sound-mute-and-microphone-all-three-ways)**, including the phone's
+  microphone for commentary over the Falcon's picture.
+- **Falcon camera settings** from the app: rotation range, follow the play, auto zoom, zoom
+  by hand, time of day in the picture, anti-flicker, white balance lock, and the quality and
+  format of the SD recording. See [Features (XbotGo Falcon)](#features-xbotgo-falcon).
+- **Falcon SD card**: recording now starts without a pitch boundary (it did not before), a
+  refused recording says why, the free space is shown, and a card the Falcon cannot use can be
+  formatted from the app.
+- **Chameleon**: rotation range and turning speed.
+- **Phone camera**: brightness, exposure lock, white balance lock, and 50 or 60 frames per
+  second where the camera supports it.
+
 ## Why
 
 The Chameleon does its player tracking on the device itself. The phone only has to tell it to
@@ -44,7 +60,8 @@ production switcher over SRT.
 The **Falcon** films on its own (two cameras, on-device tracking). Chamelcon connects to it
 over Wi-Fi, takes its live picture and forwards it **unchanged** to your own server, YouTube,
 Facebook or Twitch, so the Falcon can be one camera in a multi-camera production or stream on
-its own.
+its own. The Falcon's own settings, its SD-card recording and its Wi-Fi are handled in the
+same app, so the XbotGo app and an XbotGo account are not needed.
 
 ## Three ways to use it
 
@@ -150,7 +167,7 @@ connection choose "after the stream" or "only on Wi-Fi".
 - **Streaming** via [RootEncoder](https://github.com/pedroSG94/RootEncoder):
   - SRT (with AES passphrase), RTMP/RTMPS, RTSP; YouTube, Facebook and Twitch by stream key
   - H.264, or H.265 over SRT (about 40 % less bitrate)
-  - 480p to 2160p at 30 fps, keyframe every second
+  - 480p to 2160p at 30 fps (50 or 60 where the camera holds it), keyframe every second
 - **Built for matchdays**:
   - runs as a foreground service, so streaming continues with the screen off
   - reconnects endlessly when the network or server drops
@@ -178,26 +195,32 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   **Join Falcon hotspot** connects the app to it directly (Android 10+, Android asks once). Only
   Chamelcon uses that connection; mobile data stays available for sending to the internet.
   After leaving the hotspot the app looks for the Falcon on the phone's normal Wi-Fi by itself.
-- **Live**: in-app preview; sport mode (the list comes from the Falcon); rotation range (how
-  far the Falcon turns, 40° to 150°, kept by the Falcon for each sport mode; it cannot be
-  changed while the Falcon records). The Falcon has no speed setting. **Camera settings**
-  of the Falcon: follow the play on/off (off = fixed picture), auto zoom on/off, the time of
-  day in the picture on/off (the XbotGo logo has no switch in the Falcon), zoom by hand
-  (1x, 2x, 3x and steps), anti-flicker (automatic, 50 Hz, 60 Hz) and white balance lock. For
-  the SD card: quality (1080p, 2.7K, 4K, 1080p at 60 fps, as the sport mode allows) and
-  format (H.265 or H.264). The preview stays in place while the controls scroll. SD-card recording
-  (record, pause, resume, stop) with the recorded time and the free space on the card. If the
-  Falcon refuses to record, the reason is shown: no card, card must be formatted, card full
-  (under 1 GB free), battery too low, too hot, busy. A card the Falcon cannot use (red card
-  symbol on its display) can be formatted from the app: **Format SD card …** on the Live tab
-  and under Setup; this erases the card. A recording keeps to the pitch boundary
-  when one is set under **Pitch**, and starts without one otherwise. Send the picture live
-  without re-encoding:
+- **Live preview** in the app. It stays in place while the controls beside it scroll.
+- **Sport mode**: the list comes from the Falcon.
+- **Camera settings**, kept by the Falcon for each sport mode and not changeable while it
+  records on its card:
+  - rotation range, how far the Falcon turns (40° to 150°); the Falcon has no speed setting
+  - follow the play on/off (off gives a fixed picture) and auto zoom on/off
+  - zoom by hand: 1x, 2x, 3x and single steps
+  - the time of day in the picture on/off (the XbotGo logo has no switch in the Falcon)
+  - anti-flicker (automatic, 50 Hz, 60 Hz) and white balance lock
+- **Recording on the Falcon's SD card**: record, pause, resume, stop, with the recorded time
+  and the free space on the card.
+  - quality (1080p, 2.7K, 4K, 1080p at 60 fps, as the sport mode allows) and format (H.265 or
+    H.264); neither changes the live picture
+  - a recording keeps to the pitch boundary when one is set under **Pitch**, and starts
+    without one otherwise
+  - if the Falcon refuses to record, the reason is shown: no card, card must be formatted,
+    card full (under 1 GB free), battery too low, too hot, busy
+  - a card the Falcon cannot use (red card symbol on its display) can be formatted from the
+    app: **Format SD card …** on the Live tab and under Setup. This erases the card.
+- **Sending live** without re-encoding:
   - to [Matchday Control Center](https://github.com/bullemer/matchday-control-center) (broadcast-control) or any MediaMTX over SRT (own
     camera slot), to YouTube, Facebook or Twitch by stream key, or any RTMP/SRT URL
   - resolution and bitrate chosen in the app (1080p 8 Mbit/s down to 360p); the Falcon encodes,
     the phone only forwards, so there is no extra delay or quality loss
   - keeps sending with the screen off
+  - the phone can record the same picture to its gallery or to cloud storage
 - **Recordings**: the SD card over Wi-Fi: play, download to the phone, delete.
 - **Pitch**: set the boundary the Falcon tracks in. The Falcon takes three photos; you tap the
   corners and the halfway line, and the app saves them as camera angles.
@@ -290,7 +313,7 @@ AA 55 | len (u16 LE, payload+1) | cmd | payload | CRC-16/XMODEM (LE, over all by
 | Cmd | Meaning |
 |---|---|
 | `p <mode>` | select tracking mode, gimbal replies `F <mode> …` |
-| `r …` | capture parameters (max span, max yaw) |
+| `r …` | capture parameters: turning speed (200 to 1000) and rotation range in degrees (60 to 150) |
 | `o 01` / `o 00` | start / stop on-device tracking |
 | `A …` | motor speed (manual aim) |
 | `q` (rx) | zoom target, int32 LE ÷ 1000 |
@@ -305,6 +328,20 @@ Control runs over the Falcon's own MQTT broker (port 1883, no login). Short topi
 as `AZR`→`AZA` (firmware version), `BPR`→`BPA` (sport modes), `AVR` (set mode), `ALR` (record),
 `ULWSR`/`ULWCR` (scan/join Wi-Fi; the password is sent Base64-encoded) and JSON topics for the
 pitch boundary (`ElecFence…`).
+
+Settings and recording, as used since 0.21:
+
+| Topic | What it does |
+|---|---|
+| `ANR`→`ANA`, `AOR` | read and set the settings of the current sport mode in one binary block: time stamp, resolution of the SD recording, auto zoom, auto tracking, rotation range, anti-flicker. The app sends the Falcon's own block back with only the changed bytes replaced. Refused while recording. |
+| `ALR` → `AMR` | record command (start, pause, resume, stop) and its result with an error code. A start that asks for the pitch boundary is refused with 1070 when none is set; 1001 no card, 1002 card must be formatted, 1000 card full, 1010 battery, 1080/1081 heat, 1030 busy. |
+| `AKR`→`AKA` | record state and seconds recorded (no error code) |
+| `CSR`→`CSA` | SD card: usable or not, size and free space in tenths of a GB (little-endian, unlike the rest) |
+| `AGR`→`AGA` | format the SD card (exFAT); takes up to a minute and a half |
+| `DBR`, `DCR`→`DCA` | zoom by hand (step, or jump to 1x/2x/3x) and the current zoom, 10 to 30 for 1.0x to 3.0x |
+| `WBLR`/`GWBLR`, `CMSR`/`CMGR`, `CRR` | white balance lock, format of the SD recording (H.264/H.265) and the anti-flicker choices |
+
+After switching on, the Falcon has no sport mode and reports empty settings until one is set.
 
 The live picture: the phone sends `_connect` and `_startPushStream` (a protobuf with its own
 address, an SRT port and a bitrate ladder) under `capture/<falcon-id>/<controller-id>/`. The
