@@ -24,12 +24,15 @@
 > from captures of the official app and the devices' own traffic. Use it at your own risk.
 
 <p align="center">
-  <img src="docs/screenshots/start-screen.png" width="24%" alt="Start screen: choose Chameleon gimbal, XbotGo Falcon or phone camera">
-  <img src="docs/screenshots/falcon-score.png" width="24%" alt="Falcon screen: preview with the Falcon's scoreboard, Score tab with the match clock">
-  <img src="docs/screenshots/falcon-aim-highlights.png" width="24%" alt="Falcon screen: SD recording with two highlight marks, aim buttons in the Camera tab">
-  <img src="docs/screenshots/phone-camera-youtube.png" width="24%" alt="Phone camera screen: Send to YouTube with the stream key field">
+  <img src="docs/screenshots/falcon-self-stream.png" width="32%" alt="Falcon screen: Send to YouTube with the stream key, sent by the Falcon itself">
+  <img src="docs/screenshots/falcon-score.png" width="32%" alt="Falcon screen: preview with the Falcon's scoreboard, Score tab with the match clock">
+  <img src="docs/screenshots/falcon-aim-highlights.png" width="32%" alt="Falcon screen: SD recording with two highlight marks, aim buttons in the Camera tab">
 </p>
-<p align="center"><sub>Network names and ids in the screenshots are placeholders; the camera picture is blurred.</sub></p>
+<p align="center">
+  <img src="docs/screenshots/start-screen.png" width="32%" alt="Start screen: choose Chameleon gimbal, XbotGo Falcon or phone camera">
+  <img src="docs/screenshots/phone-camera-youtube.png" width="32%" alt="Phone camera screen: Send to YouTube with the stream key field">
+</p>
+<p align="center"><sub>Network names, ids and key endings in the screenshots are placeholders; the camera picture is blurred.</sub></p>
 
 ---
 
