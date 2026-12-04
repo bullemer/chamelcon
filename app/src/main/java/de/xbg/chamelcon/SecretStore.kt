@@ -19,6 +19,9 @@ class SecretStore(ctx: Context) {
 
     fun get(name: String): String = prefs.getString(name, null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: ""
 
+    /** A value is saved for [name] but cannot be read right now (Keystore not available yet). */
+    fun unreadable(name: String): Boolean = prefs.contains(name) && get(name).isEmpty()
+
     fun put(name: String, value: String) {
         val v = value.trim()
         prefs.edit().apply { if (v.isEmpty()) remove(name) else putString(name, encrypt(v)) }.apply()

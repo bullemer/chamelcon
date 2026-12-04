@@ -116,7 +116,7 @@ object FalconHighlights {
             val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
                 ?: throw IOException("the phone's video folder did not take a new file")
             try {
-                resolver.openFileDescriptor(uri, "rw")!!.use { fd ->
+                (resolver.openFileDescriptor(uri, "rw") ?: throw IOException("the phone's video folder did not open the new file")).use { fd ->
                     val m = MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                     try { fill(m) } finally { runCatching { m.release() } }
                 }

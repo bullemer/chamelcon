@@ -137,7 +137,7 @@ class FalconRecordingsTab(host: FalconHost, top: View) : FalconTab(host) {
                     }
                     val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("cannot create the file")
                     try {
-                        resolver.openOutputStream(uri)!!.use { out -> c.inputStream.use { it.copyTo(out, 1 shl 16) } }
+                        (resolver.openOutputStream(uri) ?: error("cannot write to Downloads")).use { out -> c.inputStream.use { it.copyTo(out, 1 shl 16) } }
                         resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
                     } catch (ex: Exception) {
                         resolver.delete(uri, null, null)  // no half files in Downloads

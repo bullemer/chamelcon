@@ -87,10 +87,17 @@ data class CloudConfig(
     companion object {
         private const val PREFS = "settings"
 
-        /** Loaded once: reading decrypts two secrets (Keystore), too slow for every status refresh. */
+        /**
+         * Loaded once: reading decrypts two secrets (Keystore), too slow for every status refresh.
+         * Not cached while a saved secret cannot be decrypted (Keystore briefly unavailable, e.g.
+         * a worker started right after boot): that blank key would switch uploading off until restart.
+         */
         @Volatile private var cached: CloudConfig? = null
 
-        fun load(ctx: Context): CloudConfig = cached ?: read(ctx).also { cached = it }
+        fun load(ctx: Context): CloudConfig = cached ?: read(ctx).also { c ->
+            val s = SecretStore(ctx)
+            if (!(c.accessKey.isEmpty() && s.unreadable("cloudAccessKey")) && !(c.secretKey.isEmpty() && s.unreadable("cloudSecretKey"))) cached = c
+        }
 
         /** The "record to the cloud" switch on the streaming screens. */
         fun setEnabled(ctx: Context, on: Boolean): CloudConfig {
