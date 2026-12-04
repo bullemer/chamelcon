@@ -11,8 +11,8 @@ android {
         applicationId = "de.xbg.chamelcon"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "0.21.0"
+        versionCode = 38
+        versionName = "0.22.0"
     }
 
     buildTypes {
@@ -41,4 +41,6 @@ dependencies {
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     testImplementation("junit:junit:4.13.2")
+    // the real org.json for unit tests (android.jar has only stubs)
+    testImplementation("org.json:json:20240303")
 }

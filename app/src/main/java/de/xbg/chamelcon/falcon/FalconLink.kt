@@ -53,6 +53,10 @@ class FalconLink(host: String, socketFactory: SocketFactory? = null) : AutoClose
 
     fun firmwareVersion(): String? = request("AZR", "AZA", byteArrayOf(1))?.let(FalconProtocol::parseVersion)
 
+    /** Firmware, CPU serial and with it the Falcon's id; null when nothing answers. */
+    fun versionInfo(timeoutMs: Long = 3000): FalconProtocol.Version? =
+        request("AZR", "AZA", byteArrayOf(1), timeoutMs)?.let(FalconProtocol::parseVersionInfo)
+
     /** Saves a client Wi-Fi on the Falcon; returns the raw answer text (or null on timeout). */
     /** Answer waits for the Falcon's connection attempt (about 10 s; wrong key -> UC01). */
     fun setWifi(ssid: String, password: String): String? =

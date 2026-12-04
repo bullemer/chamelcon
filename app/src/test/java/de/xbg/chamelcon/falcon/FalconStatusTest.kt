@@ -16,7 +16,7 @@ class FalconStatusTest {
         assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 45, 50), m.supported)
         assertEquals("Football 11v11", FalconStatus.modeLabel(11))
         assertEquals("Mode 99", FalconStatus.modeLabel(99))
-        assertEquals("none selected", FalconStatus.modeLabel(0))
+        assertEquals("no sport mode", FalconStatus.modeLabel(0))
     }
 
     @Test fun commands() {

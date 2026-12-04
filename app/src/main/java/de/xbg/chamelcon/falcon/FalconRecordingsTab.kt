@@ -12,15 +12,19 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
 
-/** Recordings tab: the Falcon's SD card over Wi-Fi: list, play in the app, download, delete. */
-class FalconRecordingsTab(host: FalconHost) : FalconTab(host) {
+/**
+ * SD card tab: recording on the card ([top], from [FalconLiveTab.sdView]) and the files on it over
+ * Wi-Fi: list, play in the app, download, delete.
+ */
+class FalconRecordingsTab(host: FalconHost, top: View) : FalconTab(host) {
     private lateinit var box: LinearLayout
     private lateinit var info: TextView
     override val view: View
 
     init {
         view = ui.column().apply {
-            addView(ui.row(ui.button("Refresh") { refresh() }))
+            addView(top)
+            addView(ui.button("Refresh the list") { refresh() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             info = ui.note("")
             addView(info)
             box = ui.column()
@@ -28,7 +32,19 @@ class FalconRecordingsTab(host: FalconHost) : FalconTab(host) {
         }
     }
 
-    override fun onShown() { if (box.childCount == 0) refresh() }
+    /** Always fresh: a recording may have been made since the tab was last open. */
+    override fun onShown() { shown = true; refresh() }
+    override fun onHidden() { shown = false }
+    private var shown = false
+    private var wasRecording = false
+
+    /** A recording just ended while the tab is open: it is now on the card. */
+    override fun render() {
+        val now = host.control?.state?.record?.active == true
+        if (wasRecording && !now && shown) handler.postDelayed({ if (shown) refresh() }, 2500)  // the Falcon finishes the file first
+        wasRecording = now
+    }
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     override fun onConnected() = onShown()
 
     private fun refresh() {
@@ -45,19 +61,49 @@ class FalconRecordingsTab(host: FalconHost) : FalconTab(host) {
                 }
                 list?.forEach { e -> box.addView(row(f, e)) }
             }
+            // Highlights: the Falcon keeps the marks of each recording in a small file beside it.
+            list?.filter { it.name.lowercase().endsWith(".mp4") }?.take(40)?.forEach { e ->
+                val m = FalconHighlights.marks(f, e.path)
+                if (m.isNotEmpty()) host.post { marks[e.path] = m; rows[e.path]?.let { showRow(it, e) } }
+            }
+        }
+    }
+
+    /** Highlight marks per recording path (seconds), as far as read. */
+    private val marks = HashMap<String, List<Int>>()
+    private val rows = HashMap<String, TextView>()
+
+    private fun showRow(t: TextView, e: FalconFiles.Entry) {
+        val date = if (e.time > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(e.time)) else e.mtime
+        val m = marks[e.path].orEmpty()
+        t.text = "${e.path}\n${"%.1f".format(e.size / 1e6)} MB · $date" +
+            if (m.isEmpty()) "" else "\n★ ${m.size} highlight${if (m.size == 1) "" else "s"} at " + m.joinToString(", ") { FalconScoreboard.clockText(it) }
+    }
+
+    /** One clip per mark into the gallery. */
+    private fun saveHighlights(f: FalconFiles, e: FalconFiles.Entry, m: List<Int>) {
+        fun tell(t: String) { info.text = t; host.say(t) }
+        tell("Saving ${m.size} highlight${if (m.size == 1) "" else "s"} …")
+        host.bg({ tell("Highlights of ${e.name} not saved: $it") }) {
+            val where = FalconHighlights.saveClips(host.activity, f, e, m) { p -> host.post { tell(p) } }
+            host.post { tell("★ ${m.size} highlight clip${if (m.size == 1) "" else "s"} saved: $where") }
         }
     }
 
     private fun row(f: FalconFiles, e: FalconFiles.Entry) = TextView(host.activity).apply {
-        val date = if (e.time > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(e.time)) else e.mtime
-        text = "${e.path}\n${"%.1f".format(e.size / 1e6)} MB · $date"
+        rows[e.path] = this
+        showRow(this, e)
         textSize = 14f; setTextColor(Color.WHITE); setPadding(0, ui.dp(8), 0, ui.dp(8))
         setOnClickListener {
+            val m = marks[e.path].orEmpty()
+            val items = listOf("Play", "Download to this phone", "Delete from the Falcon") +
+                if (m.isEmpty()) emptyList() else listOf("Save ${m.size} highlight clip${if (m.size == 1) "" else "s"} to the gallery (${FalconHighlights.BEFORE_S} s before to ${FalconHighlights.AFTER_S} s after each mark)")
             AlertDialog.Builder(host.activity).setTitle(e.name)
-                .setItems(arrayOf("Play", "Download to this phone", "Delete from the Falcon")) { _, which ->
+                .setItems(items.toTypedArray()) { _, which ->
                     when (which) {
                         0 -> play(f, e)
                         1 -> download(f, e)
+                        3 -> saveHighlights(f, e, m)
                         2 -> AlertDialog.Builder(host.activity).setMessage("Delete ${e.name} from the Falcon's SD card?")
                             .setPositiveButton("Delete") { _, _ ->
                                 host.bg({ info.text = "Delete failed: $it" }) { val ok = f.delete(e.path); host.post { if (ok) refresh() else info.text = "Delete failed" } }

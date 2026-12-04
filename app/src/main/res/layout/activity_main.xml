@@ -1,26 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Phone camera / Chameleon gimbal screen (landscape).
+  Left: the camera picture, never covered by the panel, with tally, live badge, info and zoom on top.
+  Right: the panel: header, tabs (Live · Camera · Gimbal), the tab's settings, and the main buttons.
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <SurfaceView
-        android:id="@+id/preview"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
-
-    <!-- Tally from broadcast-control: coloured frame + badge (red = on air) -->
-    <View
-        android:id="@+id/tallyFrame"
+    <!-- Picture area: its end margin is the panel's width (set with the window insets) -->
+    <FrameLayout
+        android:id="@+id/previewArea"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:layout_marginEnd="320dp">
 
-    <!-- Badge centred over the picture area (left of the 300dp settings panel) -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="300dp">
+        <SurfaceView
+            android:id="@+id/preview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <!-- Tally from the Control Center: coloured frame + badge (red = on air) -->
+        <View
+            android:id="@+id/tallyFrame"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/tallyBadge"
@@ -35,591 +41,551 @@
             android:textSize="22sp"
             android:textStyle="bold"
             android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/liveBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_margin="12dp"
+            android:background="#C62828"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="● SENDING"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/trackInfo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_margin="12dp"
+            android:background="#88000000"
+            android:padding="6dp"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp" />
+
+        <!-- Manual zoom over the picture, whenever the gimbal does not zoom by itself -->
+        <LinearLayout
+            android:id="@+id/zoomRow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="8dp"
+            android:background="#88000000"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="2dp">
+
+            <TextView
+                android:id="@+id/zoomLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="6dp"
+                android:text="Zoom"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/zoomWide"
+                style="@style/ZoomButton"
+                android:contentDescription="Widest zoom"
+                android:text="W" />
+
+            <Button
+                android:id="@+id/zoomOut"
+                style="@style/ZoomButton"
+                android:contentDescription="Zoom out"
+                android:text="−" />
+
+            <Button
+                android:id="@+id/zoomIn"
+                style="@style/ZoomButton"
+                android:contentDescription="Zoom in"
+                android:text="+" />
+        </LinearLayout>
     </FrameLayout>
-
-    <TextView
-        android:id="@+id/liveBadge"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_margin="12dp"
-        android:background="#C62828"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="4dp"
-        android:text="● SENDING"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/trackInfo"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_margin="12dp"
-        android:background="#88000000"
-        android:padding="6dp"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp" />
 
     <LinearLayout
         android:id="@+id/panel"
-        android:layout_width="300dp"
+        android:layout_width="320dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
-        android:background="#CC111111"
-        android:orientation="vertical">
+        android:background="#141414"
+        android:orientation="vertical"
+        android:paddingHorizontal="8dp">
+
+        <!-- One row: back, then the tabs. The screen's name is only read out (the tabs show it). -->
+        <TextView
+            android:id="@+id/modeTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
 
         <LinearLayout
-            android:id="@+id/topBar"
+            android:id="@+id/tabRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#E6111111"
-            android:orientation="vertical"
-            android:paddingHorizontal="12dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="6dp">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="4dp">
 
-            <LinearLayout
+            <Button
+                android:id="@+id/btnChange"
+                style="@style/TopButton"
+                android:layout_width="40dp"
+                android:minWidth="0dp"
+                android:contentDescription="Back to the camera choice"
+                android:text="‹"
+                android:textSize="20sp" />
+
+            <Button
+                android:id="@+id/tabLiveBtn"
+                style="@style/Tab"
+                android:text="Live" />
+
+            <Button
+                android:id="@+id/tabCameraBtn"
+                style="@style/Tab"
+                android:text="Camera" />
+
+            <Button
+                android:id="@+id/tabGimbalBtn"
+                style="@style/Tab"
+                android:text="Gimbal" />
+        </LinearLayout>
+
+        <ScrollView
+            android:id="@+id/tabScroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-                <TextView
-                    android:id="@+id/modeTitle"
-                    android:layout_width="0dp"
+                android:paddingHorizontal="4dp"
+                android:paddingBottom="16dp">
+
+                <!-- ============ Live: where to, quality, sound, recording ============ -->
+                <LinearLayout
+                    android:id="@+id/tabLive"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Chameleon gimbal"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-                <Button
-                    style="@style/TopButton"
-                    android:id="@+id/btnChange"
-                    android:layout_width="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Section"
+                        android:paddingTop="4dp"
+                        android:text="Send to" />
+
+                    <!-- The "Send to" list is added here in code; srtBox is its Matchday part -->
+                    <LinearLayout
+                        android:id="@+id/sendToBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/srtBox"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical">
+
+                            <TextView
+                                style="@style/Caption"
+                                android:text="Laptop address (or paste the srt:// link)" />
+
+                            <EditText
+                                android:id="@+id/srtHost"
+                                style="@style/Field"
+                                android:hint="192.168.1.50"
+                                android:inputType="textUri" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        style="@style/Caption"
+                                        android:text="Camera" />
+
+                                    <Spinner
+                                        android:id="@+id/srtCamera"
+                                        style="@style/Picker" />
+                                </LinearLayout>
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        style="@style/Caption"
+                                        android:text="Latency (ms)" />
+
+                                    <EditText
+                                        android:id="@+id/srtLatency"
+                                        style="@style/Field"
+                                        android:hint="300"
+                                        android:inputType="number" />
+                                </LinearLayout>
+                            </LinearLayout>
+
+                            <TextView
+                                style="@style/Caption"
+                                android:text="Passphrase (only if encryption is on)" />
+
+                            <EditText
+                                android:id="@+id/srtPassphrase"
+                                style="@style/Field"
+                                android:hint="none"
+                                android:inputType="textVisiblePassword" />
+
+                            <TextView
+                                style="@style/Caption"
+                                android:text="Camera password (only if set on the laptop)" />
+
+                            <EditText
+                                android:id="@+id/srtPassword"
+                                style="@style/Field"
+                                android:hint="none"
+                                android:inputType="textVisiblePassword" />
+
+                            <androidx.appcompat.widget.SwitchCompat
+                                android:id="@+id/followDashboard"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:checked="true"
+                                android:text="@string/follow_dashboard"
+                                android:textColor="#FFFFFF"
+                                android:textSize="13sp" />
+
+                            <Button
+                                android:id="@+id/saveSrt"
+                                style="@style/TopButton"
+                                android:layout_width="match_parent"
+                                android:text="@string/save_srt" />
+
+                            <TextView
+                                android:id="@+id/ownIp"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:textColor="#80CBC4"
+                                android:textIsSelectable="true"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Section"
+                        android:text="Stream quality" />
+
+                    <TextView
+                        style="@style/Caption"
+                        android:layout_marginTop="0dp"
+                        android:text="Resolution and bitrate" />
+
+                    <Spinner
+                        android:id="@+id/resolution"
+                        style="@style/Picker" />
+
+                    <!-- Frames per second: added here in code -->
+                    <LinearLayout
+                        android:id="@+id/fpsBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <RadioGroup
+                        android:id="@+id/codec"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/codecH264"
+                            style="@style/Choice"
+                            android:text="H.264" />
+
+                        <RadioButton
+                            android:id="@+id/codecH265"
+                            style="@style/Choice"
+                            android:text="H.265 (SRT only)" />
+                    </RadioGroup>
+
+                    <TextView
+                        style="@style/Section"
+                        android:text="Sound" />
+
+                    <Spinner
+                        android:id="@+id/microphone"
+                        style="@style/Picker" />
+
+                    <TextView
+                        style="@style/Caption"
+                        android:text="Mute: button at the bottom of this panel." />
+
+                    <TextView
+                        style="@style/Section"
+                        android:text="Record" />
+
+                    <!-- Phone and cloud recording: added here in code -->
+                    <LinearLayout
+                        android:id="@+id/recordBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <!-- ============ Camera: how the phone films ============ -->
+                <LinearLayout
+                    android:id="@+id/tabCamera"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="0dp"
-                    android:text="Change" />
-            </LinearLayout>
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/camModeLabel"
+                        style="@style/Section"
+                        android:paddingTop="4dp"
+                        android:text="How is the phone used?" />
+
+                    <RadioGroup
+                        android:id="@+id/camMode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/modeGimbal"
+                            style="@style/Choice"
+                            android:text="Gimbal" />
+
+                        <RadioButton
+                            android:id="@+id/modeFixed"
+                            style="@style/Choice"
+                            android:text="Tripod" />
+
+                        <RadioButton
+                            android:id="@+id/modeReporter"
+                            style="@style/Choice"
+                            android:text="Handheld" />
+                    </RadioGroup>
+
+                    <LinearLayout
+                        android:id="@+id/reporterBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <Button
+                            android:id="@+id/btnSwitchCam"
+                            style="@style/TopButton"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:text="Front / back" />
+
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/stabilize"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:checked="true"
+                            android:text="Stabilise"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/Section"
+                        android:text="Picture" />
+
+                    <!-- Brightness and locks: added here in code -->
+                    <LinearLayout
+                        android:id="@+id/pictureBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        style="@style/Caption"
+                        android:text="Zoom: buttons on the picture, or pinch it (not while the gimbal zooms by itself)." />
+                </LinearLayout>
+
+                <!-- ============ Gimbal: Chameleon connection, tracking, aim ============ -->
+                <LinearLayout
+                    android:id="@+id/tabGimbal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/gimbalStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Gimbal: not connected"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+
+                    <LinearLayout
+                        android:id="@+id/gimbalBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/Section"
+                            android:text="Sport / mode" />
+
+                        <Spinner
+                            android:id="@+id/mode"
+                            style="@style/Picker" />
+
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/autoZoom"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:text="Auto zoom (gimbal controls camera zoom)"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/aimLabel"
+                            style="@style/Section"
+                            android:text="Aim (hold)" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnLeft"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:enabled="false"
+                                android:text="◀"
+                                android:textSize="18sp" />
+
+                            <Button
+                                android:id="@+id/btnUp"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:enabled="false"
+                                android:text="▲"
+                                android:textSize="18sp" />
+
+                            <Button
+                                android:id="@+id/btnDown"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:enabled="false"
+                                android:text="▼"
+                                android:textSize="18sp" />
+
+                            <Button
+                                android:id="@+id/btnRight"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:enabled="false"
+                                android:text="▶"
+                                android:textSize="18sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Tip: close the XbotGo app first — the gimbal accepts only one connection."
+                            android:textColor="#888888"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </FrameLayout>
+        </ScrollView>
+
+        <!-- Main buttons, always at hand -->
+        <LinearLayout
+            android:id="@+id/actionBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="4dp">
 
             <TextView
-                android:id="@+id/ownIp"
+                android:id="@+id/streamStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="6dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:paddingHorizontal="4dp"
+                android:text="Stream: off"
                 android:textColor="#80CBC4"
-                android:textIsSelectable="true"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <LinearLayout
+                android:id="@+id/gimbalButtons"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
-            <Button
-                    style="@style/TopButton"
-                android:id="@+id/btnStream"
-                android:layout_width="0dp"
-                    android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="Start stream" />
+
                 <Button
-                    style="@style/TopButton"
                     android:id="@+id/btnGimbal"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:layout_height="wrap_content"
-                    android:text="Connect gimbal" />
-                <Button
                     style="@style/TopButton"
-                    android:id="@+id/btnTrack"
                     android:layout_width="0dp"
                     android:layout_weight="1"
-                    android:layout_height="wrap_content"
+                    android:text="Connect gimbal" />
+
+                <Button
+                    android:id="@+id/btnTrack"
+                    style="@style/TopButton"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
                     android:enabled="false"
                     android:text="Start tracking" />
             </LinearLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
                 android:orientation="horizontal">
-                <TextView
-                    android:id="@+id/streamStatus"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Stream: off"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
+
                 <Button
+                    android:id="@+id/btnStream"
                     style="@style/TopButton"
+                    android:layout_width="0dp"
+                    android:layout_weight="2"
+                    android:text="Start stream" />
+
+                <Button
                     android:id="@+id/btnMute"
-                    android:layout_width="wrap_content"
-                    android:minWidth="96dp"
-                    android:text="Mute sound" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/zoomRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/zoomLabel"
+                    style="@style/TopButton"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Zoom"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <Button
-                    android:id="@+id/zoomWide"
-                    style="@style/ZoomButton"
-                    android:contentDescription="Widest zoom"
-                    android:text="W" />
-
-                <Button
-                    android:id="@+id/zoomOut"
-                    style="@style/ZoomButton"
-                    android:contentDescription="Zoom out"
-                    android:text="−" />
-
-                <Button
-                    android:id="@+id/zoomIn"
-                    style="@style/ZoomButton"
-                    android:contentDescription="Zoom in"
-                    android:text="+" />
+                    android:text="Mute" />
             </LinearLayout>
         </LinearLayout>
-
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="12dp">
-
-
-            <TextView
-                android:id="@+id/camModeLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="How is the phone used?"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-
-            <RadioGroup
-                android:id="@+id/camMode"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-                <RadioButton
-                    android:id="@+id/modeGimbal"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:buttonTint="#FFFFFF"
-                    android:text="Gimbal"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-                <RadioButton
-                    android:id="@+id/modeFixed"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:buttonTint="#FFFFFF"
-                    android:text="Tripod"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-                <RadioButton
-                    android:id="@+id/modeReporter"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:buttonTint="#FFFFFF"
-                    android:text="Handheld"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-            </RadioGroup>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Resolution sent to the server"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-
-            <Spinner
-                android:id="@+id/resolution"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF"
-                android:popupBackground="#222222" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Microphone"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-
-            <Spinner
-                android:id="@+id/microphone"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:backgroundTint="#FFFFFF"
-                android:popupBackground="#222222" />
-
-            <RadioGroup
-                android:id="@+id/codec"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-                <RadioButton
-                    android:id="@+id/codecH264"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:buttonTint="#FFFFFF"
-                    android:text="H.264"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-                <RadioButton
-                    android:id="@+id/codecH265"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:buttonTint="#FFFFFF"
-                    android:text="H.265 (SRT)"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-            </RadioGroup>
-
-            <LinearLayout
-                android:id="@+id/reporterBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:visibility="gone">
-
-                <Button
-                    android:id="@+id/btnSwitchCam"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Front / back" />
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/stabilize"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="8dp"
-                    android:checked="true"
-                    android:text="Stabilise"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginVertical="8dp"
-                android:background="#444444" />
-
-            <RadioGroup
-                android:id="@+id/protocol"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <RadioButton
-                    android:id="@+id/protoSrt"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:buttonTint="#FFFFFF"
-                    android:text="SRT (Matchday)"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <RadioButton
-                    android:id="@+id/protoUrl"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:buttonTint="#FFFFFF"
-                    android:text="YouTube · Twitch · URL"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-            </RadioGroup>
-
-            <LinearLayout
-                android:id="@+id/srtBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Laptop address (or paste the srt:// link)"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-            <EditText
-                android:id="@+id/srtHost"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="192.168.1.50"
-                android:imeOptions="actionDone"
-                android:inputType="textUri"
-                android:singleLine="true"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#777777"
-                android:textSize="14sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Camera"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-
-                        <Spinner
-                            android:id="@+id/srtCamera"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:backgroundTint="#FFFFFF"
-                            android:popupBackground="#222222" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Latency (ms)"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-            <EditText
-                android:id="@+id/srtLatency"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="300"
-                android:imeOptions="actionDone"
-                android:inputType="number"
-                android:singleLine="true"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#777777"
-                android:textSize="14sp" />
-                    </LinearLayout>
-                </LinearLayout>
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Passphrase (only if encryption is on)"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-            <EditText
-                android:id="@+id/srtPassphrase"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="none"
-                android:imeOptions="actionDone"
-                android:inputType="textVisiblePassword"
-                android:singleLine="true"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#777777"
-                android:textSize="14sp" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Camera password (only if set on the laptop)"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-            <EditText
-                android:id="@+id/srtPassword"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="none"
-                android:imeOptions="actionDone"
-                android:inputType="textVisiblePassword"
-                android:singleLine="true"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#777777"
-                android:textSize="14sp" />
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/followDashboard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:checked="true"
-                    android:text="@string/follow_dashboard"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <Button
-                    android:id="@+id/saveSrt"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/save_srt" />
-
-            </LinearLayout>
-            <LinearLayout
-                android:id="@+id/urlBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Stream URL (rtmp:// rtsp:// srt://)"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp" />
-            <EditText
-                android:id="@+id/url"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="rtmp://server/live/key"
-                android:imeOptions="actionDone"
-                android:inputType="textUri"
-                android:singleLine="true"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#777777"
-                android:textSize="14sp" />
-            </LinearLayout>
-
-
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginVertical="10dp"
-                android:background="#444444" />
-
-            <LinearLayout
-                android:id="@+id/gimbalBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Sport / mode"
-                    android:textColor="#BBBBBB"
-                    android:textSize="12sp" />
-
-                <Spinner
-                    android:id="@+id/mode"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:backgroundTint="#FFFFFF"
-                    android:popupBackground="#222222" />
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/autoZoom"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="Auto zoom (gimbal controls camera zoom)"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-
-
-                <TextView
-                    android:id="@+id/aimLabel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Aim (hold)"
-                    android:textColor="#BBBBBB"
-                    android:textSize="12sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-                    <Button
-                        android:id="@+id/btnLeft"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:enabled="false"
-                        android:text="◀"
-                        android:textSize="18sp" />
-                    <Button
-                        android:id="@+id/btnUp"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:enabled="false"
-                        android:text="▲"
-                        android:textSize="18sp" />
-                    <Button
-                        android:id="@+id/btnDown"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:enabled="false"
-                        android:text="▼"
-                        android:textSize="18sp" />
-                    <Button
-                        android:id="@+id/btnRight"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:enabled="false"
-                        android:text="▶"
-                        android:textSize="18sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/gimbalStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Gimbal: not connected"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Tip: close the XbotGo app first — the gimbal accepts only one connection."
-                    android:textColor="#888888"
-                    android:textSize="11sp" />
-            </LinearLayout>
-        </LinearLayout>
-    </ScrollView>
     </LinearLayout>
 </FrameLayout>

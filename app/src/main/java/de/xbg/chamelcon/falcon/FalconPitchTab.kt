@@ -32,21 +32,26 @@ class FalconPitchTab(host: FalconHost) : FalconTab(host) {
     /** True between "Scan" and "Save"/"Cancel": the Falcon is in its setup mode. */
     var editing = false; private set
     override val view: View
+    /** Photos and their buttons: cover the preview while the boundary is set. */
+    private val photoPane: View
+    private var shown = false
 
     init {
-        val left = ui.column().apply {
+        // Fills the preview's 16:9 box; the photo buttons lie over its lower edge.
+        photoPane = android.widget.FrameLayout(host.activity).apply {
+            setBackgroundColor(Color.BLACK)
             photoView = FalconPitchView(context)
             photoView.onTap = { a -> onTap(a) }
-            addView(photoView)
-            photoButtons = listOf("◀ Left", "Centre", "Right ▶").mapIndexed { i, t -> ui.button(t) { showPhoto(i) } }
-            addView(ui.row(*photoButtons.toTypedArray()))
+            addView(photoView, android.widget.FrameLayout.LayoutParams(-1, -1))
+            photoButtons = listOf("◀ Left", "Centre", "Right ▶").mapIndexed { i, t -> ui.small(t) { showPhoto(i) } }
+            addView(ui.row(*photoButtons.toTypedArray()), android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
         }
-        val right = ui.column().apply {
-            addView(ui.label("Pitch boundary", bold = true).apply { setPadding(0, 0, 0, ui.dp(2)) })
+        view = ui.column().apply {
+            addView(ui.section("Pitch boundary", first = true))
             info = ui.note("")
             addView(info)
             addView(ui.note("The Falcon tracks inside this boundary. Set it once per pitch: scan, then tap the points on the photos " +
-                "(switch between left, centre and right photo)."))
+                "(the photos appear in place of the picture; switch between left, centre and right photo)."))
             scanBtn = ui.button("Scan the pitch") { scan() }
             addView(scanBtn)
             addView(ui.note("The Falcon turns left and right to take three photos (about 10 s)."))
@@ -59,11 +64,14 @@ class FalconPitchTab(host: FalconHost) : FalconTab(host) {
             cancelBtn = ui.button("Cancel") { cancel() }
             addView(ui.row(saveBtn, cancelBtn))
         }
-        view = ui.split(left, right, 1.35f)
         render()
     }
 
-    override fun onShown() = refresh()
+    override fun onShown() { shown = true; refresh(); updateCover() }
+    override fun onHidden() { shown = false; updateCover() }
+
+    /** The photos replace the preview while a boundary is being set and this tab is shown. */
+    private fun updateCover() = host.cover(if (shown && editing) photoPane else null)
     override fun onConnected() = refresh()
 
     /** [note] (e.g. why a scan failed) stays in front of the boundary state. */
@@ -88,6 +96,7 @@ class FalconPitchTab(host: FalconHost) : FalconTab(host) {
     override fun render() {
         val next = if (editing) nextPoint() else null
         photoView.current = next
+        updateCover()
         step.text = when {
             !editing -> ""
             photos.isEmpty() -> "Scanning …"

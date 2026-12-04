@@ -180,6 +180,30 @@ class FalconControl(
     }
 
     /** One zoom step in (+1) or out (-1); the new zoom arrives in [State.zoom]. */
+    // ---------------------------------------------------------------- aim, highlights, power off, scoreboard
+    /** Starts (true) or stops (false) turning the Falcon in [d]; it keeps turning until stopped. */
+    fun aim(d: FalconStatus.Aim, moving: Boolean) { link?.publish("AYR", FalconStatus.aimPayload(d, if (moving) 1 else 2)) }
+
+    /** Marks a highlight in the running SD recording; null without an answer. Blocking. */
+    fun markHighlight(): FalconStatus.MarkResult? =
+        link?.request("APR", "APA", byteArrayOf(1), 4000)?.let(FalconStatus::parseMark)?.also { m ->
+            if (m.marked) update { it.copy(record = it.record?.copy(marks = m.count)) }
+        }
+
+    /** Switches the Falcon off (it stops a recording first). True when it confirmed. Blocking. */
+    fun powerOff(): Boolean = link?.request("CXR", "CXA", byteArrayOf(0), 5000) != null
+
+    /** Pan and tilt in degrees (DFR -> DFA); null without an answer. Blocking. */
+    fun motorAngles(): Pair<Double, Double>? = link?.request("DFR", "DFA", ByteArray(0), 3000)?.let(FalconStatus::parseMotorAngles)
+
+    /** One JSON request to the scoreboard; the answer text, or an exception. Blocking. */
+    fun scoreboard(req: String, json: String): String {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        val rsp = req.removeSuffix("Req") + "Rsp"
+        // The answers come NUL-padded.
+        return l.request(req, rsp, json.toByteArray(), 5000)?.let { String(it).trim { c -> c <= ' ' } } ?: throw IllegalStateException("the Falcon did not answer")
+    }
+
     fun zoomStep(direction: Int) { link?.publish("DBR", FalconStatus.zoomStep(direction)); link?.publish("DCR", byteArrayOf(1)) }
     /** Jump to 1x, 2x or 3x. */
     fun zoomTo(times: Int) { link?.publish("DBR", FalconStatus.zoomTo(times)); link?.publish("DCR", byteArrayOf(1)) }

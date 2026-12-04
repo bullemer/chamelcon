@@ -18,7 +18,12 @@ import de.xbg.chamelcon.StreamService
 import de.xbg.chamelcon.Tuning
 
 /**
- * Live tab: preview of the Falcon's picture, sport mode, SD-card recording and live sending.
+ * The Falcon's picture and what is done with it. Builds several parts of the Falcon screen:
+ *   [previewPane]  preview (always on screen, left), with live/recording badges and data rates
+ *   [actionBar]    Start/Stop sending, SD record, mute, preview on/off, status line
+ *   [view]         Live tab: send to, stream quality, sound, recording on the phone / in the cloud
+ *   [cameraView]   Camera tab: sport mode, follow the play, zoom, rotation range, picture
+ *   [sdView]       top of the SD card tab: record / pause / stop, SD quality and format
  *
  * One pull session ([FalconSession]) feeds both the preview and the relay through [FalconFanout].
  * It runs only while the preview is on screen or the stream is being sent.
@@ -58,7 +63,6 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private lateinit var pauseBtn: Button
     private lateinit var stopRecBtn: Button
     private lateinit var recLine: TextView
-    private lateinit var sendSummary: TextView
     private lateinit var quality: Spinner
     private lateinit var startBtn: Button
     private lateinit var soundSpinner: Spinner
@@ -78,6 +82,14 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private lateinit var previewView: SurfaceView
     private lateinit var previewMsg: TextView
     private lateinit var previewBtn: Button
+    private lateinit var liveBadge: TextView
+    private lateinit var sdBadge: TextView
+    private lateinit var sdRecBtn: Button
+    private lateinit var markBtn: Button
+    private lateinit var aimButtons: List<Button>
+    private lateinit var coverBox: FrameLayout
+    /** Where the stream goes (Live tab). */
+    lateinit var sendTo: FalconSendTo; private set
 
     private var shown = false
     private var previewSurfaceReady = false
@@ -94,7 +106,10 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private var lastBytes = 0L; private var lastFrames = 0L
     private var appliedQuality = -1
     override val view: View
-    override val scrollsItself get() = true
+    val previewPane: View
+    val actionBar: View
+    val cameraView: View
+    val sdView: View
 
     /** The stream is being sent to broadcast-control / RTMP, or only recorded by the phone. */
     val sending get() = relay != null || recordOnly
@@ -102,13 +117,11 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     val pulling get() = session != null
 
     init {
-        // The preview stays where it is; only the controls beside it scroll.
-        view = android.widget.LinearLayout(host.activity).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            addView(previewColumn(), android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.MATCH_PARENT, 1.25f).apply { marginEnd = ui.dp(16) })
-            addView(android.widget.ScrollView(host.activity).apply { addView(controls().apply { setPadding(0, 0, 0, ui.dp(24)) }) },
-                android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        }
+        previewPane = previewColumn()
+        actionBar = actions()
+        view = liveControls()
+        cameraView = cameraControls()
+        sdView = sdControls()
         fanout.sound = sound
         refreshSounds()
         // A microphone plugged into the phone or pulled out, also in the middle of a stream.
@@ -125,6 +138,24 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         box.addView(previewView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         previewMsg = TextView(context).apply { setTextColor(Color.LTGRAY); gravity = Gravity.CENTER; textSize = 14f }
         box.addView(previewMsg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        fun badge(color: Int) = TextView(context).apply {
+            setTextColor(Color.WHITE); textSize = 13f; setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3)); setBackgroundColor(color); visibility = View.GONE
+        }
+        liveBadge = badge(0xFFC62828.toInt())
+        sdBadge = badge(0xCC000000.toInt())
+        // The Falcon draws into the corners itself: scoreboard top left, time of day bottom left,
+        // logo bottom right. So the badges go top right and the data rates bottom centre.
+        stats = TextView(context).apply { setTextColor(Color.WHITE); textSize = 11f; setBackgroundColor(0x88000000.toInt()); setPadding(ui.dp(6), ui.dp(2), ui.dp(6), ui.dp(2)) }
+        box.addView(android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL; gravity = Gravity.END
+            addView(liveBadge, android.widget.LinearLayout.LayoutParams(-2, -2))
+            addView(sdBadge, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(4) })
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, ui.dp(6), ui.dp(6), 0) })
+        box.addView(stats, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(0, 0, 0, ui.dp(6)) })
+        // The pitch photos while the boundary is set (see FalconHost.cover).
+        coverBox = FrameLayout(context).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE; isClickable = true }
+        box.addView(coverBox, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         addView(object : FrameLayout(context) {
             // the largest 16:9 picture that fits into the column, in width and in height
             override fun onMeasure(w: Int, h: Int) {
@@ -135,7 +166,7 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
                 super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
             }
         }.apply { addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)) },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         previewView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(h: SurfaceHolder) { if (shown) { previewSurfaceReady = true; attachPreview() } }
             override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) {}
@@ -143,27 +174,112 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         })
     }
 
-    private fun controls() = ui.column().apply {
-        previewBtn = ui.button("") { togglePreview() }
-        addView(previewBtn)
-        addView(ui.label("Sport mode", bold = true).apply { setPadding(0, 0, 0, ui.dp(2)) })
+    /** Covers the preview with [v] (or shows the preview again with null). */
+    fun cover(v: View?) {
+        coverBox.removeAllViews()
+        if (v != null) coverBox.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        coverBox.visibility = if (v == null) View.GONE else View.VISIBLE
+    }
+
+    /** Under the preview: the main buttons and the last message. */
+    private fun actions() = ui.column().apply {
+        startBtn = ui.small("Start sending") { if (sending) stop("Stopped") else start() }
+        sdRecBtn = ui.small("● SD") {
+            val active = host.control?.state?.record?.let { it.active || it.state == FalconStatus.RecState.COUNTDOWN } == true
+            record(if (active) FalconStatus.RecordCmd.STOP else FalconStatus.RecordCmd.START)
+        }
+        markBtn = ui.small("★") { markHighlight() }.apply { contentDescription = "Mark a highlight in the SD recording" }
+        muteBtn = ui.small("Mute") {
+            sound.muted = !sound.muted
+            renderSound()
+            setStatus(if (sound.muted) "Sound off: viewers and the phone's recording get silence" else "Sound on")
+        }
+        previewBtn = ui.small("") { togglePreview() }.apply { contentDescription = "Preview on or off" }
+        addView(android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            fun lp(w: Float) = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, w)
+            addView(startBtn, lp(2.2f)); addView(sdRecBtn, lp(0.9f)); addView(markBtn, lp(0.8f)); addView(muteBtn, lp(0.9f)); addView(previewBtn, lp(1f))
+        })
+        // One line, so a long message does not shrink the preview.
+        status = TextView(context).apply {
+            setTextColor(Color.parseColor("#80CBC4")); textSize = 13f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(ui.dp(4), 0, ui.dp(4), 0)
+        }
+        addView(status)
+    }
+
+    /** Live tab: where the picture goes, how, with which sound, and what is recorded. */
+    private fun liveControls() = ui.column().apply {
+        addView(ui.section("Send to", first = true))
+        sendTo = FalconSendTo(host)
+        sendTo.onChange = { host.render() }
+        addView(sendTo.view)
+
+        addView(ui.section("Stream quality"))
+        quality = ui.spinner(FalconProtocol.qualities.map { it.first().label })
+        quality.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = applyQuality()
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        addView(quality)
+        addView(ui.note("The Falcon encodes the stream, the phone forwards it unchanged. Lower it if the Wi-Fi or the upload is weak."))
+
+        addView(ui.section("Sound"))
+        soundSpinner = ui.spinner(listOf(FALCON_MIC_LABEL))
+        soundSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val key = sounds.getOrNull(pos)?.key ?: return
+                // Only a choice by hand is saved (the list falls back by itself while the saved
+                // microphone is unplugged, and that must not erase the choice).
+                if (key == chosenSound()) return
+                prefs.edit().putString("falconMic", key).apply()
+                applySound()
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        addView(soundSpinner)
+        addView(ui.note("For the stream and the recordings on the phone and in the cloud. The SD card always records the Falcon's own sound. Mute: button under the picture."))
+
+        addView(ui.section("Record"))
+        phoneCheck = ui.check("Also record to the phone").apply {
+            isChecked = de.xbg.chamelcon.cloud.PhoneRecording.wanted(host.activity)
+            setOnClickListener {
+                de.xbg.chamelcon.cloud.PhoneRecording.setWanted(host.activity, isChecked)
+                if (recording != null) setStatus("Applies to the next recording")
+                renderCloud()
+            }
+        }
+        cloudCheck = ui.check("Also record to the cloud").apply {
+            // Taps only: a checked-change listener would also fire when renderCloud() sets the box.
+            setOnClickListener {
+                val c = de.xbg.chamelcon.cloud.CloudConfig.setEnabled(host.activity, isChecked)
+                if (isChecked && !c.ready) de.xbg.chamelcon.cloud.CloudActivity.open(host.activity)
+                renderCloud()
+            }
+        }
+        addView(phoneCheck)
+        addView(ui.row(cloudCheck, ui.button("Cloud …") { de.xbg.chamelcon.cloud.CloudActivity.open(host.activity) }))
+        cloudLine = ui.note("")
+        addView(cloudLine)
+        addView(ui.note("Recording on the Falcon's own SD card: SD card tab, or ● SD under the picture."))
+    }
+
+    /** Camera tab: how the Falcon films. */
+    private fun cameraControls() = ui.column().apply {
+        addView(ui.section("Sport mode", first = true))
         modeSpinner = ui.spinner(listOf("(connect first)"))
         addView(ui.row(modeSpinner, ui.button("Apply") { applyMode() }))
-
-        addView(ui.label("Camera settings", bold = true))
         settingsNote = ui.note("")
         addView(settingsNote)
-        fun box(t: String, change: (Boolean) -> Unit) = android.widget.CheckBox(context).apply {
-            text = t; setTextColor(Color.WHITE)
+        fun box(t: String, change: (Boolean) -> Unit) = ui.check(t).apply {
             // Taps only: showSettings() sets the boxes too.
             setOnClickListener { change(isChecked) }
         }
+
+        addView(ui.section("Following"))
         trackCheck = box("Follow the play") { on -> changeParams(if (on) "The Falcon follows the play" else "The Falcon stands still (fixed picture)") { it.withAutoTracking(on) } }
         zoomCheck = box("Auto zoom") { on -> changeParams(if (on) "Auto zoom on" else "Auto zoom off") { it.withAutoZoom(on) } }
         addView(ui.row(trackCheck, zoomCheck))
-        timeCheck = box("Time of day in the picture") { on -> changeParams(if (on) "The Falcon writes the time into the picture" else "No time in the picture") { it.withTimeStamp(on) } }
-        addView(timeCheck)
-        addView(ui.note("The XbotGo logo in the corner cannot be switched off: the Falcon has no setting for it."))
         rangeLabel = ui.label("Rotation range", size = 13f)
         rangeBar = android.widget.SeekBar(context).apply {
             max = Tuning.steps(Tuning.FALCON_RANGE, Tuning.RANGE_STEP); isEnabled = false
@@ -180,12 +296,22 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
             addView(rangeBar, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(rangeBtn)
         })
-        zoomLabel = ui.label("Zoom", size = 13f)
+
+        addView(ui.section("Aim (hold)"))
+        aimButtons = listOf(aimButton("◀", FalconStatus.Aim.LEFT), aimButton("▲", FalconStatus.Aim.UP),
+            aimButton("▼", FalconStatus.Aim.DOWN), aimButton("▶", FalconStatus.Aim.RIGHT))
+        addView(ui.row(*aimButtons.toTypedArray()))
+        addView(ui.note("The Falcon turns while a button is held. Switch \"Follow the play\" off first, or it turns back to the play."))
+
+        addView(ui.section("Zoom"))
+        zoomLabel = ui.label("Zoom", size = 13f).apply { setPadding(0, 0, 0, ui.dp(2)) }
         addView(zoomLabel)
         zoomButtons = listOf(
-            ui.button("1x") { zoom { it.zoomTo(1) } }, ui.button("2x") { zoom { it.zoomTo(2) } }, ui.button("3x") { zoom { it.zoomTo(3) } },
-            ui.button("−") { zoom { it.zoomStep(-1) } }, ui.button("+") { zoom { it.zoomStep(1) } })
+            ui.small("1x") { zoom { it.zoomTo(1) } }, ui.small("2x") { zoom { it.zoomTo(2) } }, ui.small("3x") { zoom { it.zoomTo(3) } },
+            ui.small("−") { zoom { it.zoomStep(-1) } }, ui.small("+") { zoom { it.zoomStep(1) } })
         addView(ui.row(*zoomButtons.toTypedArray()))
+
+        addView(ui.section("Picture"))
         flickerSpinner = ui.spinner(flickerIds.map(FalconStatus::flickerLabel))
         onPick(flickerSpinner) { pos ->
             val id = flickerIds.getOrNull(pos) ?: return@onPick
@@ -195,8 +321,14 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         wbCheck = box("Lock white balance") { on -> lockWhiteBalance(on) }
         addView(ui.note("Anti-flicker (lights in a hall, screens)"))
         addView(ui.row(flickerSpinner, wbCheck))
+        timeCheck = box("Time of day in the picture") { on -> changeParams(if (on) "The Falcon writes the time into the picture" else "No time in the picture") { it.withTimeStamp(on) } }
+        addView(timeCheck)
+        addView(ui.note("The XbotGo logo in the corner cannot be switched off: the Falcon has no setting for it."))
+    }
 
-        addView(ui.label("Recording on the Falcon's SD card", bold = true))
+    /** SD card tab, top part: recording on the Falcon's own card. */
+    private fun sdControls() = ui.column().apply {
+        addView(ui.section("Recording on the Falcon's SD card", first = true))
         recBtn = ui.button("● Record") { record(FalconStatus.RecordCmd.START) }
         pauseBtn = ui.button("Pause") {
             val paused = host.control?.state?.record?.state == FalconStatus.RecState.PAUSED
@@ -206,8 +338,6 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         addView(ui.row(recBtn, pauseBtn, stopRecBtn))
         recLine = ui.note("")
         addView(recLine)
-        formatBtn = ui.button("Format SD card …") { FalconSdFormat.ask(host) { recLine.text = it; setStatus(it) } }
-        addView(formatBtn)
         qualitySpinner = ui.spinner(listOf("(connect first)"))
         onPick(qualitySpinner) { pos ->
             val r = qualities.getOrNull(pos) ?: return@onPick
@@ -221,63 +351,42 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         }
         addView(ui.note("Quality and format of the SD recording (the live picture is not affected)"))
         addView(ui.row(qualitySpinner, codecSpinner))
+        formatBtn = ui.button("Format SD card …") { FalconSdFormat.ask(host) { recLine.text = it; setStatus(it) } }
+        addView(formatBtn, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(ui.note("The Falcon records only on a card it has formatted itself. A card it cannot use shows red on its display."))
+        addView(ui.section("Files on the card"))
+    }
 
-        addView(ui.label("Send live", bold = true))
-        sendSummary = ui.note("")
-        addView(sendSummary)
-        addView(ui.note("Resolution and bitrate of the outgoing stream (the Falcon encodes it, the phone forwards it unchanged; lower it if the Wi-Fi or upload is weak):"))
-        quality = ui.spinner(FalconProtocol.qualities.map { it.first().label })
-        quality.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = applyQuality()
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-        addView(quality)
-        addView(ui.note("Sound of the stream and of the recording on the phone and in the cloud (the SD card always records the Falcon's own):"))
-        soundSpinner = ui.spinner(listOf(FALCON_MIC_LABEL))
-        soundSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                val key = sounds.getOrNull(pos)?.key ?: return
-                // Only a choice by hand is saved (the list falls back by itself while the saved
-                // microphone is unplugged, and that must not erase the choice).
-                if (key == chosenSound()) return
-                prefs.edit().putString("falconMic", key).apply()
-                applySound()
+    /** Hold-to-move: start on touch, stop on release (also when the finger slides off). */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun aimButton(label: String, d: FalconStatus.Aim) = ui.small(label) {}.apply {
+        textSize = 20f
+        setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { v.isPressed = true; aim(d, true) }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { v.isPressed = false; aim(d, false) }
             }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
+            true
         }
-        muteBtn = ui.button("Mute sound") {
-            sound.muted = !sound.muted
-            renderSound()
-            setStatus(if (sound.muted) "Sound off: viewers and the phone's recording get silence" else "Sound on")
+    }
+
+    private fun aim(d: FalconStatus.Aim, moving: Boolean) {
+        val c = host.control ?: return
+        host.bg({ setStatus("Aim not sent: $it") }) { c.aim(d, moving) }
+    }
+
+    /** ★: marks a highlight in the Falcon's SD recording (its clips are under SD card). */
+    private fun markHighlight() {
+        val c = host.control ?: return
+        host.bg({ setStatus("Highlight not marked: $it") }) {
+            val r = c.markHighlight()
+            setStatus(when {
+                r == null -> "The Falcon did not answer the highlight mark"
+                !r.marked -> "Highlights are marked in the SD recording: start ● SD first"
+                else -> "★ Highlight ${r.count} marked (clips: SD card tab)"
+            })
+            host.post { host.render() }
         }
-        addView(ui.row(soundSpinner, muteBtn))
-        cloudCheck = android.widget.CheckBox(context).apply {
-            text = "Also record to the cloud"; setTextColor(Color.WHITE)
-            // Taps only: a checked-change listener would also fire when renderCloud() sets the box.
-            setOnClickListener {
-                val c = de.xbg.chamelcon.cloud.CloudConfig.setEnabled(host.activity, isChecked)
-                if (isChecked && !c.ready) de.xbg.chamelcon.cloud.CloudActivity.open(host.activity)
-                renderCloud()
-            }
-        }
-        phoneCheck = android.widget.CheckBox(context).apply {
-            text = "Also record to the phone"; setTextColor(Color.WHITE)
-            isChecked = de.xbg.chamelcon.cloud.PhoneRecording.wanted(host.activity)
-            setOnClickListener {
-                de.xbg.chamelcon.cloud.PhoneRecording.setWanted(host.activity, isChecked)
-                if (recording != null) setStatus("Applies to the next recording")
-                renderCloud()
-            }
-        }
-        addView(phoneCheck)
-        addView(ui.row(cloudCheck, ui.button("Cloud …") { de.xbg.chamelcon.cloud.CloudActivity.open(host.activity) }))
-        cloudLine = ui.note("")
-        addView(cloudLine)
-        startBtn = ui.button("Start sending") { if (sending) stop("Stopped") else start() }
-        addView(startBtn)
-        status = TextView(context).apply { setTextColor(Color.parseColor("#80CBC4")); textSize = 14f; setPadding(0, ui.dp(4), 0, 0) }
-        stats = TextView(context).apply { setTextColor(Color.LTGRAY); textSize = 13f }
-        addView(status); addView(stats)
     }
 
     fun setStatus(t: String) = host.post { status.text = t }
@@ -311,18 +420,20 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     }
 
     // ---------------------------------------------------------------- tab lifecycle
-    override fun onShown() {
+    /** The screen is visible: the preview is on every tab. */
+    fun onScreenStarted() {
         shown = true
-        sendSummary.text = host.outputSummary()  // destination may have been edited under Setup
         handler.removeCallbacks(cloudTick); handler.post(cloudTick)
         if (previewView.holder.surface?.isValid == true) { previewSurfaceReady = true; attachPreview() }
     }
 
-    /** The preview belongs to this tab: it stops when the tab is left. */
-    override fun onHidden() { shown = false; previewSurfaceReady = false; handler.removeCallbacks(cloudTick); detachPreview() }
-
     /** The screen went to the background: without live sending nothing needs to run. */
-    fun onScreenStopped() { if (!sending) { session?.stop(); session = null } }
+    fun onScreenStopped() {
+        shown = false; previewSurfaceReady = false
+        handler.removeCallbacks(cloudTick)
+        detachPreview()
+        if (!sending) { session?.stop(); session = null }
+    }
 
     /** The screen is closed. */
     // ---------------------------------------------------------------- sound
@@ -358,8 +469,14 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     fun onMicPermission() { sound.release(); if (sending) showService() }
 
     private fun renderSound() {
-        muteBtn.text = if (sound.muted) "Sound is OFF" else "Mute sound"
-        muteBtn.backgroundTintList = if (sound.muted) android.content.res.ColorStateList.valueOf(0xFFC62828.toInt()) else null
+        muteBtn.text = if (sound.muted) "Sound OFF" else "Mute"
+        tint(muteBtn, if (sound.muted) 0xFFC62828.toInt() else null)
+    }
+
+    /** Colours a button; null = the theme's normal colour again. */
+    private fun tint(b: Button, color: Int?) {
+        if (b.getTag(R_TINT) == null) b.setTag(R_TINT, b.backgroundTintList ?: android.content.res.ColorStateList.valueOf(0xFF424242.toInt()))
+        b.backgroundTintList = color?.let { android.content.res.ColorStateList.valueOf(it) } ?: b.getTag(R_TINT) as android.content.res.ColorStateList
     }
 
     /** Keeps the app alive while sending; with a microphone of the phone the service must be of that type too. */
@@ -413,12 +530,26 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
             rec.errorCode != 0 || (rec.active && s?.sd?.full != true) -> rec.text()
             else -> listOfNotNull(rec.text(), s?.sd?.text()).joinToString(" · ")
         }
-        // Offered where it is needed: a card the Falcon cannot use. (Setup has it for any card.)
-        formatBtn.visibility = if (connected && s?.sd?.present == true && s.sd?.ready == false) View.VISIBLE else View.GONE
+        formatBtn.isEnabled = connected && s?.sd?.present == true && !active
+        val sdBusy = active || recState == FalconStatus.RecState.COUNTDOWN
+        sdRecBtn.isEnabled = connected && (sdBusy || s?.sdPresent != false)
+        sdRecBtn.text = if (sdBusy) "■ SD" else "● SD"
+        markBtn.isEnabled = connected && active
+        markBtn.text = rec?.marks?.takeIf { active && it > 0 }?.let { "★ $it" } ?: "★"
+        tint(sdRecBtn, if (sdBusy) 0xFFB71C1C.toInt() else null)
+        sdBadge.visibility = if (connected && rec != null && (sdBusy || rec.saving)) View.VISIBLE else View.GONE
+        sdBadge.text = "SD  " + (rec?.text() ?: "") + (rec?.marks?.takeIf { it > 0 }?.let { "  ★ $it" } ?: "")
         startBtn.isEnabled = connected || sending
-        startBtn.text = if (recordOnly) "Stop recording" else if (sending) "Stop sending" else
-            if (host.outputTarget() == de.xbg.chamelcon.Destination.RECORD_ONLY) "Start recording" else "Start sending"
-        previewBtn.text = if (previewOn) "Hide preview" else "Show preview"
+        startBtn.text = when {
+            recordOnly -> "■ Stop recording"
+            sending -> "■ Stop sending"
+            host.outputTarget() == de.xbg.chamelcon.Destination.RECORD_ONLY -> "● Start recording"
+            else -> "▶ Go live: ${sendTo.shortName()}"
+        }
+        tint(startBtn, if (sending) 0xFFC62828.toInt() else 0xFF2E7D32.toInt())
+        liveBadge.visibility = if (sending) View.VISIBLE else View.GONE
+        liveBadge.text = (if (recordOnly) "● REC  phone" else "● LIVE  ${sendTo.shortName()}") + if (sound.muted) "  ·  NO SOUND" else ""
+        previewBtn.text = if (previewOn) "👁 On" else "👁 Off"
         if (!previewOn) previewMsg.text = "Preview off" else if (session == null) previewMsg.text = if (connected) "Starting preview …" else "Connect to see the picture"
         // Pull only when someone looks at it (preview on screen) or it is being sent.
         if (connected && session == null && ((previewOn && previewSurfaceReady) || sending)) ensureSession()
@@ -472,7 +603,9 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         codecSpinner.isEnabled = host.connected && codec != null && !recording
         wbCheck.isEnabled = host.connected && wbLocked != null
         zoomButtons.forEach { it.isEnabled = host.connected }
-        zoomLabel.text = "Zoom" + (s?.zoom?.let { ": " + FalconStatus.zoomText(it) } ?: "")
+        aimButtons.forEach { it.isEnabled = host.connected }
+        zoomLabel.text = s?.zoom?.let { "Now " + FalconStatus.zoomText(it) } ?: ""
+        zoomLabel.visibility = if (zoomLabel.text.isEmpty()) View.GONE else View.VISIBLE
         settingsNote.text = when {
             !host.connected -> "Connect to change them."
             params == null -> if (rangeLoading) "Reading the Falcon's settings …" else "The Falcon did not send its settings."
@@ -496,10 +629,12 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
                 flickerSpinner.adapter = ArrayAdapter(host.activity, android.R.layout.simple_spinner_dropdown_item, ids.map(FalconStatus::flickerLabel))
             }
             flickerSpinner.setSelection(flickerIds.indexOf(p.flicker).coerceAtLeast(0))
-            val list = p.resolutions.ifEmpty { listOf(p.resolution) }
-            if (list != qualities) {
+            // Without a sport mode the Falcon reports no qualities (and an empty name).
+            val list = p.resolutions.ifEmpty { listOf(p.resolution) }.filter { it.name.isNotBlank() }
+            if (list != qualities || qualitySpinner.adapter.count == 0) {
                 qualities = list
-                qualitySpinner.adapter = ArrayAdapter(host.activity, android.R.layout.simple_spinner_dropdown_item, list.map { it.name })
+                qualitySpinner.adapter = ArrayAdapter(host.activity, android.R.layout.simple_spinner_dropdown_item,
+                    list.map { it.name }.ifEmpty { listOf("(choose a sport mode first)") })
             }
             qualitySpinner.setSelection(qualities.indexOfFirst { it.id == p.resolution.id }.coerceAtLeast(0))
         }
@@ -644,9 +779,8 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     // ---------------------------------------------------------------- live sending
     private fun start() {
         val target = host.outputTarget()
-        if (target == null) { setStatus(host.outputProblem()); host.showTab("Setup"); return }
+        if (target == null) { setStatus(host.outputProblem()); host.showTab("Live"); return }
         host.saveSettings()
-        sendSummary.text = host.outputSummary()
         if (target == de.xbg.chamelcon.Destination.RECORD_ONLY) { startRecordOnly(); return }
         liveTarget = target
         // A destination on one of the phone's Wi-Fi networks (laptop at the pitch) must be reached
@@ -693,7 +827,7 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         recordOnly = false
         liveTarget = null
         fanout.recorder = null
-        val saved = recording?.takeIf { it.targets.phone }?.let { "Recording saved on the phone: " + de.xbg.chamelcon.cloud.PhoneRecording.place(host.activity) }
+        val saved = recording?.takeIf { it.targets.phone }?.let { "Saved: " + de.xbg.chamelcon.cloud.PhoneRecording.place(host.activity) }
         recording?.stop(); recording = null
         fanout.relay = null
         relay?.stop(); relay = null
@@ -702,7 +836,7 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         StreamService.stop(host.activity, falcon = true)
         sound.release()
         stopSessionIfIdle()
-        status.text = listOfNotNull(text, saved).joinToString(" · ")
+        status.text = saved ?: text
         host.render()
     }
 
@@ -712,11 +846,11 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
             if (!s.alive) { s.stop(); session = null; host.render(); return }  // render() starts a new one if still wanted
             val b = s.depay.bytesIn; val f = s.depay.videoFrames
             val pv = fanout.preview
-            stats.text = "From Falcon: %.1f Mbit/s, %d fps".format((b - lastBytes) * 8 / 1e6, f - lastFrames) +
+            stats.text = "%.1f Mbit/s · %d fps".format((b - lastBytes) * 8 / 1e6, f - lastFrames) +
                 (relay?.let { " · sent %d frames".format(it.sentFrames) } ?: "") +
-                (recording?.let { " · recording: ${it.summary}" } ?: "") +
-                (if (sending && sound.muted) " · SOUND OFF" else if (sending && sound.micKey != FalconSound.FALCON) " · sound: phone" else "") +
-                (pv?.takeIf { it.width > 0 }?.let { " · preview ${it.width}×${it.height}" } ?: "")
+                (recording?.let { " · rec ${it.summary}" } ?: "") +
+                (if (sending && sound.micKey != FalconSound.FALCON && !sound.muted) " · sound: phone" else "")
+            pv?.takeIf { it.width > 0 }?.let { stats.contentDescription = "preview ${it.width}×${it.height}" }
             lastBytes = b; lastFrames = f
             handler.postDelayed(this, 1000)
         }
@@ -724,6 +858,8 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
 
     companion object {
         const val REQ_MIC = 42
+        /** View tag holding a button's own colour (see tint). */
+        private val R_TINT = de.xbg.chamelcon.R.id.tint_original
         private const val FALCON_MIC_LABEL = "Falcon's microphone"
     }
 }

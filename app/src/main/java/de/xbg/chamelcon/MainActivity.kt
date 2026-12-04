@@ -50,6 +50,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         const val STOP_SETTLE_MS = 1500L
         const val ZOOM_STEP = 1.15f       // one tap on + / −
         const val ENDLESS_RETRIES = 1_000_000  // RootEncoder counts down; reset after each success
+        /** Width of the settings panel; the picture gets the rest of the screen. */
+        const val PANEL_DP = 320
     }
 
     private lateinit var preview: SurfaceView
@@ -60,9 +62,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private val recordController = de.xbg.chamelcon.cloud.RecordingController()
     /** What is recorded beside the stream (or alone): to the phone, for the cloud, or both. */
     private var recording: de.xbg.chamelcon.cloud.Recording? = null
-    private lateinit var protocol: RadioGroup
     private lateinit var srtBox: LinearLayout
-    private lateinit var urlBox: LinearLayout
     private lateinit var srtHost: EditText
     private lateinit var srtCamera: Spinner
     private lateinit var srtLatency: EditText
@@ -158,15 +158,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
         findViewById<Button>(R.id.btnChange).setOnClickListener { backToHome() }
-        // Back leads to the start screen and would end a running stream: refuse like "Change" does.
+        // Back leads to the start screen and would end a running stream: refuse like "‹" does.
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = backToHome()
         })
 
         preview = findViewById(R.id.preview)
-        protocol = findViewById(R.id.protocol)
         srtBox = findViewById(R.id.srtBox)
-        urlBox = findViewById(R.id.urlBox)
         srtHost = findViewById(R.id.srtHost)
         srtCamera = findViewById(R.id.srtCamera)
         srtLatency = findViewById(R.id.srtLatency)
@@ -193,6 +191,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         zoomRow = findViewById(R.id.zoomRow)
         zoomLabel = findViewById(R.id.zoomLabel)
         setupZoomButtons()
+        setupTabs()
         setupInsets()
         watchOwnIp()
         followDashboard.isChecked = prefs.getBoolean("followDashboard", true)
@@ -239,7 +238,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             field.doAfterTextChanged { refreshLink() }
         }
         srtCamera.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = refreshLink()
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { refreshLink(); refreshStartLabel() }
             override fun onNothingSelected(p: AdapterView<*>?) = refreshLink()
         }
         mode.adapter = ArrayAdapter(this, R.layout.spinner_item, Modes.all.map { "${it.label}  (#${it.id})" }).also {
@@ -252,6 +251,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         }
 
         btnStream.setOnClickListener { toggleStream() }
+        refreshStartLabel()
+        applySound()  // mute button text and colour
         btnGimbal.setOnClickListener { toggleGimbal() }
         btnTrack.setOnClickListener { toggleTracking() }
         aimLabel = findViewById(R.id.aimLabel)
@@ -414,8 +415,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         findViewById<View>(R.id.camModeLabel).visibility = phone
         findViewById<View>(R.id.modeGimbal).visibility = View.GONE
         gimbalBox.visibility = if (role == CamMode.GIMBAL) View.VISIBLE else View.GONE
-        btnGimbal.visibility = gimbalBox.visibility
-        btnTrack.visibility = gimbalBox.visibility
+        findViewById<View>(R.id.gimbalButtons).visibility = gimbalBox.visibility
+        findViewById<View>(R.id.tabGimbalBtn).visibility = gimbalBox.visibility
+        if (role != CamMode.GIMBAL && currentTab == R.id.tabGimbal) showTab(R.id.tabLive)
         reporterBox.visibility = if (role == CamMode.REPORTER) View.VISIBLE else View.GONE
         zoom.home = if (role == CamMode.FIXED) prefs.getFloat("fixedZoom", 0f) else 1f
         zoom.enabled = role == CamMode.GIMBAL && autoZoomSwitch.isChecked
@@ -466,8 +468,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
 
     private fun setupPicture() {
-        val parent = resolution.parent as LinearLayout
-        var at = parent.indexOfChild(resolution) + 1
+        val fpsBox = findViewById<LinearLayout>(R.id.fpsBox)
+        val pictureBox = findViewById<LinearLayout>(R.id.pictureBox)
         fun caption(t: String) = TextView(this).apply { text = t; textSize = 12f; setTextColor(android.graphics.Color.parseColor("#BBBBBB")) }
         fun box(t: String) = android.widget.CheckBox(this).apply { text = t; setTextColor(android.graphics.Color.WHITE); textSize = 13f }
         fpsSpinner = Spinner(this).apply { backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE) }
@@ -475,15 +477,15 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         exposureBar = android.widget.SeekBar(this)
         exposureLock = box("Lock exposure")
         wbLock = box("Lock white balance")
-        parent.addView(caption("Frames per second"), at++)
-        parent.addView(fpsSpinner, at++)
-        parent.addView(exposureLabel, at++)
-        parent.addView(exposureBar, at++)
-        parent.addView(LinearLayout(this).apply {
+        fpsBox.addView(caption("Frames per second"))
+        fpsBox.addView(fpsSpinner)
+        pictureBox.addView(exposureLabel)
+        pictureBox.addView(exposureBar)
+        pictureBox.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(exposureLock, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(wbLock, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }, at)
+        })
 
         fps = prefs.getInt("fps_${role.key}", Picture.DEFAULT_FPS)
         refreshFpsChoices()
@@ -702,8 +704,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             // null = Android's own choice again
             runCatching { mic.setPreferredDevice(Mics.device(this, chosen)) }
         }
-        btnMute.text = if (muted) "Sound is OFF" else "Mute sound"
-        btnMute.backgroundTintList = if (muted) android.content.res.ColorStateList.valueOf(0xFFC62828.toInt()) else null
+        btnMute.text = if (muted) "Sound OFF" else "Mute"
+        tint(btnMute, if (muted) 0xFFC62828.toInt() else null)
         liveBadge.text = if (muted) "● SENDING · NO SOUND" else "● SENDING"
     }
 
@@ -730,10 +732,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         foreground = false
         refreshLink()
         cloudHandler.removeCallbacks(cloudTick)
-        if (::destination.isInitialized) {  // a typed stream key and the choice SRT/platform must survive leaving the screen
-            destination.save()
-            prefs.edit().putString("protocol", if (useSrt) "srt" else "url").apply()
-        }
+        // a typed stream key and the choice Control Center/platform must survive leaving the screen
+        if (::destination.isInitialized) destination.save()
         wasStopped = true
     }
 
@@ -873,10 +873,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     /** YouTube / Facebook / Twitch / URL picker in place of the plain URL field. */
     private fun setupDestination() {
-        destination = DestinationPicker(this, prefs, "main")
-        urlBox.removeAllViews()
-        urlBox.addView(destination.view)
-        val parent = urlBox.parent as LinearLayout
+        // One list: Matchday Control Center (the SRT fields of the layout) or a platform / URL / record only.
+        val sendToBox = findViewById<LinearLayout>(R.id.sendToBox)
+        sendToBox.removeView(srtBox)
+        destination = DestinationPicker(this, prefs, "main", srtBox, "protocol")
+        destination.onChange = { refreshLink(); refreshStartLabel() }
+        sendToBox.addView(destination.view)
+        val recordBox = findViewById<LinearLayout>(R.id.recordBox)
         val ui = de.xbg.chamelcon.falcon.FalconUi(this)
         cloudRecord = android.widget.CheckBox(this).apply {
             text = "Also record to the cloud"; setTextColor(android.graphics.Color.WHITE); textSize = 13f
@@ -902,10 +905,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             addView(cloudRecord, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(ui.button("Cloud …") { de.xbg.chamelcon.cloud.CloudActivity.open(this@MainActivity) })
         }
-        val at = parent.indexOfChild(urlBox) + 1
-        parent.addView(phoneRecord, at)
-        parent.addView(row, at + 1)
-        parent.addView(cloudSummary, at + 2)
+        recordBox.addView(phoneRecord)
+        recordBox.addView(row)
+        recordBox.addView(cloudSummary)
         refreshCloudSummary()
     }
 
@@ -1027,7 +1029,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         }
     }
 
-    private val useSrt get() = protocol.checkedRadioButtonId == R.id.protoSrt
+    /** Matchday Control Center is chosen under Send to. */
+    private val useSrt get() = if (::destination.isInitialized) destination.isMatchday else prefs.getString("protocol", "srt") == "srt"
 
     private fun setupSrtFields() {
         srtCamera.adapter = ArrayAdapter(this, R.layout.spinner_item,
@@ -1040,9 +1043,6 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         srtLatency.setText(prefs.getInt("srtLatency", StreamTarget.DEFAULT_LATENCY_MS).toString())
         srtPassphrase.setText(prefs.getString("srtPassphrase", ""))
         srtPassword.setText(prefs.getString("srtPassword", ""))
-        protocol.check(if (prefs.getString("protocol", "srt") == "srt") R.id.protoSrt else R.id.protoUrl)
-        showProtocol()
-        protocol.setOnCheckedChangeListener { _, _ -> showProtocol(); refreshLink() }
         // Pasting a full srt:// link (e.g. "Copy link" in broadcast-control) fills all SRT fields.
         srtHost.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -1067,11 +1067,6 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         srtPassphrase.setText(t.passphrase)
         srtPassword.setText(t.cameraPassword)
         toast("SRT link imported: ${t.camera} @ $host")
-    }
-
-    private fun showProtocol() {
-        srtBox.visibility = if (useSrt) View.VISIBLE else View.GONE
-        urlBox.visibility = if (useSrt) View.GONE else View.VISIBLE
     }
 
     private fun srtSettings(): StreamTarget.Srt {
@@ -1113,9 +1108,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
 
     private fun saveSrtFields() {
+        destination.save()
         prefs.edit()
-            .putString("protocol", if (useSrt) "srt" else "url")
-            .also { destination.save() }
             .putString("srtHost", srtHost.text.toString().trim())
             .putString("srtCamera_${role.key}", StreamTarget.cameras[srtCamera.selectedItemPosition.coerceAtLeast(0)])
             .putInt("srtLatency", srtLatency.text.toString().toIntOrNull() ?: StreamTarget.DEFAULT_LATENCY_MS)
@@ -1264,7 +1258,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
 
     private fun setStreamUi(on: Boolean, text: String) {
-        btnStream.text = if (recordOnly) "Stop recording" else if (on) "Stop stream" else "Start stream"
+        streaming = on
+        refreshStartLabel()
         if (!on) refreshLink()
         refreshCloudSummary()
         resolution.isEnabled = !on
@@ -1612,22 +1607,76 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         super.onDestroy()
     }
 
-    /** Edge to edge (target SDK 35): keep the panel clear of the navigation buttons and cutout. */
+    /**
+     * Edge to edge (target SDK 35): the panel stays clear of the navigation buttons and cutout,
+     * and the picture area ends where the panel begins, so no part of the picture is covered.
+     */
     private fun setupInsets() {
         val panel = findViewById<View>(R.id.panel)
-        val info = findViewById<View>(R.id.trackInfo)
-        val base = (12 * resources.displayMetrics.density).toInt()
+        val area = findViewById<View>(R.id.previewArea)
+        val dp = resources.displayMetrics.density
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(panel) { v, insets ->
             val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()
                 or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(0, b.top, b.right, b.bottom)
-            // The panel grows by the navigation bar, so its content keeps its 300 dp.
-            v.layoutParams = v.layoutParams.also { it.width = (300 * resources.displayMetrics.density).toInt() + b.right }
-            (info.layoutParams as android.widget.FrameLayout.LayoutParams).let {
-                it.leftMargin = base + b.left; it.bottomMargin = base + b.bottom; info.layoutParams = it
+            val pad = (8 * dp).toInt()
+            v.setPadding(pad, b.top, pad + b.right, b.bottom)
+            // The panel grows by the navigation bar, so its content keeps its width.
+            val width = (PANEL_DP * dp).toInt() + b.right
+            v.layoutParams = v.layoutParams.also { it.width = width }
+            (area.layoutParams as android.widget.FrameLayout.LayoutParams).let {
+                it.marginEnd = width; it.leftMargin = b.left; area.layoutParams = it
             }
             insets
         }
+    }
+
+    // ---------------------------------------------------------------- tabs
+    private var currentTab = R.id.tabLive
+    private val tabs = mapOf(R.id.tabLiveBtn to R.id.tabLive, R.id.tabCameraBtn to R.id.tabCamera, R.id.tabGimbalBtn to R.id.tabGimbal)
+
+    private fun setupTabs() {
+        tabs.forEach { (btn, panel) -> findViewById<Button>(btn).setOnClickListener { showTab(panel) } }
+        val saved = when (prefs.getString("mainTab", "live")) { "camera" -> R.id.tabCamera; "gimbal" -> R.id.tabGimbal; else -> R.id.tabLive }
+        showTab(saved)
+    }
+
+    private fun showTab(panel: Int) {
+        currentTab = panel
+        tabs.forEach { (btn, p) ->
+            findViewById<View>(p).visibility = if (p == panel) View.VISIBLE else View.GONE
+            findViewById<Button>(btn).apply {
+                alpha = if (p == panel) 1f else 0.6f
+                setTypeface(null, if (p == panel) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(if (p == panel) 0xFF00695C.toInt() else 0xFF2A2A2A.toInt())
+            }
+        }
+        findViewById<android.widget.ScrollView>(R.id.tabScroll).scrollTo(0, 0)
+        prefs.edit().putString("mainTab", when (panel) { R.id.tabCamera -> "camera"; R.id.tabGimbal -> "gimbal"; else -> "live" }).apply()
+    }
+
+    // ---------------------------------------------------------------- start button
+    /** Stream or recording running (see setStreamUi). */
+    private var streaming = false
+
+    /** "▶ Go live: YouTube", "● Start recording", "■ Stop stream": the button says where it goes. */
+    private fun refreshStartLabel() {
+        if (!::destination.isInitialized) return
+        btnStream.text = when {
+            recordOnly -> "■ Stop recording"
+            streaming -> "■ Stop stream"
+            useSrt -> "▶ Go live: Control Center " + StreamTarget.cameras[srtCamera.selectedItemPosition.coerceAtLeast(0)]
+            destination.selected == Destination.Platform.RECORD -> "● Start recording"
+            destination.selected == Destination.Platform.URL -> "▶ Go live: URL"
+            else -> "▶ Go live: ${destination.selected.label}"
+        }
+        tint(btnStream, if (streaming || recordOnly) 0xFFC62828.toInt() else 0xFF2E7D32.toInt())
+    }
+
+    /** Colours a button; null = its own colour again. */
+    private fun tint(b: Button, color: Int?) {
+        if (b.getTag(R.id.tint_original) == null)
+            b.setTag(R.id.tint_original, b.backgroundTintList ?: android.content.res.ColorStateList.valueOf(0xFF424242.toInt()))
+        b.backgroundTintList = color?.let { android.content.res.ColorStateList.valueOf(it) } ?: b.getTag(R.id.tint_original) as android.content.res.ColorStateList
     }
 
     /** This phone's own address(es), so it can be found in the router or on the dashboard. */

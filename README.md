@@ -25,29 +25,42 @@
 
 <p align="center">
   <img src="docs/screenshots/start-screen.png" width="24%" alt="Start screen: choose Chameleon gimbal, XbotGo Falcon or phone camera">
-  <img src="docs/screenshots/falcon-live.png" width="24%" alt="Falcon screen: connection status, sport mode, SD-card recording">
-  <img src="docs/screenshots/phone-camera.png" width="24%" alt="Phone camera screen: tripod or handheld">
-  <img src="docs/screenshots/phone-camera-destination.png" width="24%" alt="Phone camera screen: YouTube stream key and cloud recording">
+  <img src="docs/screenshots/falcon-score.png" width="24%" alt="Falcon screen: preview with the Falcon's scoreboard, Score tab with the match clock">
+  <img src="docs/screenshots/falcon-aim-highlights.png" width="24%" alt="Falcon screen: SD recording with two highlight marks, aim buttons in the Camera tab">
+  <img src="docs/screenshots/phone-camera-youtube.png" width="24%" alt="Phone camera screen: Send to YouTube with the stream key field">
 </p>
-<p align="center"><sub>Network names and addresses in the screenshots are placeholders.</sub></p>
+<p align="center"><sub>Network names and ids in the screenshots are placeholders; the camera picture is blurred.</sub></p>
 
 ---
 
-## New in 0.21
+## New in 0.22
 
-- **[Recording to the phone](#recording-to-the-phone-all-three-ways)** in all three modes, straight into
-  the gallery. "Record only" works without any cloud storage.
-- **[Mute and microphone choice](#sound-mute-and-microphone-all-three-ways)**, including the phone's
-  microphone for commentary over the Falcon's picture.
-- **Falcon camera settings** from the app: rotation range, follow the play, auto zoom, zoom
-  by hand, time of day in the picture, anti-flicker, white balance lock, and the quality and
-  format of the SD recording. See [Features (XbotGo Falcon)](#features-xbotgo-falcon).
-- **Falcon SD card**: recording now starts without a pitch boundary (it did not before), a
-  refused recording says why, the free space is shown, and a card the Falcon cannot use can be
-  formatted from the app.
-- **Chameleon**: rotation range and turning speed.
-- **Phone camera**: brightness, exposure lock, white balance lock, and 50 or 60 frames per
-  second where the camera supports it.
+- **New layout**: the picture is always visible, whichever tab is open; one status line instead
+  of a large header; settings grouped in tabs by topic. See [Screen layout](#screen-layout).
+- **Send to** is one list (Matchday Control Center, YouTube, Facebook, Twitch, other URL, record
+  only) with a labelled stream-key field, Paste, a ✓/⚠ check and a link to the platform's page.
+- **Falcon scoreboard** in the picture: names, colours, scores, match clock, period, title. The
+  Falcon draws it, so it is in the live stream and on the SD recording.
+- **Falcon highlights**: ★ marks the moment during an SD recording; clips around the marks are
+  saved to the phone's gallery straight from the card.
+- **Falcon**: aim by hand, switch off from the app, and **Connect finds the Falcon without
+  Bluetooth** (it names itself on the network).
+
+## Screen layout
+
+Every camera screen keeps the **picture on the left, always visible**, whichever tab is open.
+Status and the main buttons sit right next to it; the settings are grouped in tabs.
+
+| Screen | Next to the picture | Tabs |
+|---|---|---|
+| **Falcon** | one status line (connection, battery, sport mode, SD card), **Go live**, **● SD** (record on the card), **★** (mark a highlight), **Mute**, preview on/off | **Live**: send to, stream quality, sound, record to phone/cloud · **Camera**: sport mode, following, aim, zoom, rotation range, picture · **Score**: scoreboard in the picture · **SD card**: recording, quality, format, files, highlight clips · **Pitch** · **Setup**: Falcon address, hotspot, Wi-Fi, switch off, cloud bucket |
+| **Chameleon / phone camera** | zoom buttons on the picture; at the bottom of the panel **Go live**, **Mute**, and (Chameleon) **Connect gimbal**, **Start tracking** | **Live**: send to, stream quality, sound, record · **Camera**: tripod/handheld, picture · **Gimbal** (Chameleon only): sport mode, auto zoom, range, speed, aim |
+
+**Send to** is one list: Matchday Control Center (SRT), YouTube, Facebook, Twitch, another
+RTMP/SRT address, or record only. For a platform the field below it is labelled with the
+platform's name ("YouTube stream key"), has **Paste** and **Show**, says at once whether the key
+is usable (✓ or ⚠), tells where to find the key and opens the platform's page (for example
+**Open YouTube Studio**). The green button names where the picture goes ("Go live: YouTube").
 
 ## Why
 
@@ -142,7 +155,7 @@ connection choose "after the stream" or "only on Wi-Fi".
 
 ## Sound: mute and microphone (all three ways)
 
-- **Mute sound** is a button next to the stream status (phone camera, Chameleon) and next to the sound choice (Falcon). While it is on, the stream and the recordings on the phone and in the cloud carry silence; the picture goes on. The button turns red and reads **Sound is OFF**, and the badge on the picture says so too. Mute is never saved: after a restart the app has sound again.
+- **Mute** is a button next to **Go live**: at the bottom of the panel (phone camera, Chameleon) or under the picture (Falcon). While it is on, the stream and the recordings on the phone and in the cloud carry silence; the picture goes on. The button turns red and reads **Sound OFF**, and the badge on the picture says so too. Mute is never saved: after a restart the app has sound again.
 - **Microphone** lets you take the sound from something other than the built-in microphone: a headset on the cable, a USB microphone, or the USB receiver of a wireless one (clip-on microphones for reporters). The list shows what is connected right now; a microphone plugged in during a stream appears at once, and one that is pulled out falls back to Android's own choice. Bluetooth headsets are not offered: Android only gives them to apps in telephone quality.
 - **With a Falcon** the sound normally comes from the Falcon's own microphone. Under **Live** you can choose a microphone of the phone instead, for example for commentary. The phone's sound replaces the Falcon's in the stream and in the recordings on the phone and in the cloud; it is a few tenths of a second ahead of the picture, because the Falcon's picture needs that long to arrive. The recording on the Falcon's SD card is made by the Falcon and always has its own sound.
 
@@ -189,13 +202,18 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
 
 - **Connection status** at a glance: connected or not, and how: via the Falcon's own hotspot,
   a shared Wi-Fi (router at the pitch) or the phone's hotspot. One **Connect** button finds the
-  Falcon: Bluetooth tells the app which Falcon is nearby, and a search of the network finds its
-  address. Shows firmware, battery, sport mode, SD card and recording state.
+  Falcon **without Bluetooth**: it searches the networks the phone is on (a few seconds), and
+  every Falcon there names itself in its version answer (its id is worked out from its CPU
+  serial, the same way the firmware names its hotspot). With several Falcons, or not the one
+  used last time, the app asks which one. Only when no Falcon is on any shared network does the
+  app ask for Bluetooth, to see whether one is nearby and offer to join its hotspot. Shows
+  firmware, battery, sport mode, SD card and recording state.
 - **Falcon hotspot without the XbotGo app**: Setup shows the hotspot's name and password, and
   **Join Falcon hotspot** connects the app to it directly (Android 10+, Android asks once). Only
   Chamelcon uses that connection; mobile data stays available for sending to the internet.
   After leaving the hotspot the app looks for the Falcon on the phone's normal Wi-Fi by itself.
-- **Live preview** in the app. It stays in place while the controls beside it scroll.
+- **Live preview** in the app, always on screen whichever tab is open, with a LIVE badge
+  (and where it goes) and the SD recording time on it.
 - **Sport mode**: the list comes from the Falcon.
 - **Camera settings**, kept by the Falcon for each sport mode and not changeable while it
   records on its card:
@@ -213,7 +231,17 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   - if the Falcon refuses to record, the reason is shown: no card, card must be formatted,
     card full (under 1 GB free), battery too low, too hot, busy
   - a card the Falcon cannot use (red card symbol on its display) can be formatted from the
-    app: **Format SD card …** on the Live tab and under Setup. This erases the card.
+    app: **Format SD card …** on the SD card tab. This erases the card.
+- **Scoreboard in the picture** (Score tab): team names, colours and scores, the match clock
+  (start, stop, set, reset), the period (half, quarter, extra time …) and a title. The Falcon
+  draws it into its own picture, so it is in the SD recording and in the live stream without
+  any re-encoding on the phone. **+1** / **−** change a score at once.
+- **Highlights**: **★** under the picture marks the moment while the Falcon records on its card
+  (the button counts them). The SD card tab shows the marks of each recording; "Save highlight
+  clips" copies 10 s before to 5 s after each mark into the phone's gallery (album Chamelcon),
+  straight from the card over Wi-Fi, without downloading the whole recording.
+- **Aim by hand** (Camera tab): ◀ ▲ ▼ ▶ turn the Falcon while held, like the XbotGo joystick.
+- **Switch off** (Setup): switches the Falcon off; a recording on the card is saved first.
 - **Sending live** without re-encoding:
   - to [Matchday Control Center](https://github.com/bullemer/matchday-control-center) (broadcast-control) or any MediaMTX over SRT (own
     camera slot), to YouTube, Facebook or Twitch by stream key, or any RTMP/SRT URL
@@ -221,9 +249,11 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
     the phone only forwards, so there is no extra delay or quality loss
   - keeps sending with the screen off
   - the phone can record the same picture to its gallery or to cloud storage
-- **Recordings**: the SD card over Wi-Fi: play, download to the phone, delete.
-- **Pitch**: set the boundary the Falcon tracks in. The Falcon takes three photos; you tap the
-  corners and the halfway line, and the app saves them as camera angles.
+- **SD card tab**: recording controls and the files on the card over Wi-Fi: play, download to
+  the phone, delete. **● SD** under the picture starts and stops a card recording from any tab.
+- **Pitch**: set the boundary the Falcon tracks in. The Falcon takes three photos; they take the
+  place of the preview while you tap the corners and the halfway line, and the app saves them
+  as camera angles.
 - **Falcon on Wi-Fi**: list of the networks the Falcon sees, password dialog, saved networks
   with "Forget". The Falcon keeps its own hotspot as a fallback.
 
@@ -247,11 +277,15 @@ Galaxy S25 Ultra with Android 16.
 1. **Close the XbotGo app.** The gimbal accepts only one Bluetooth connection.
 2. Mount the phone, switch the Chameleon on, open Chamelcon.
 3. Tap **Connect gimbal**, choose the sport mode, then tap **Start tracking**.
-4. Enter a stream target:
-   - **SRT**: server address and camera slot (`cam1` to `cam6`), or paste a full `srt://…` link
-   - **YouTube · Twitch · URL**: pick the platform and paste its stream key, or enter a full URL
-5. Optional: tick **Also record to the cloud** (bucket settings under **Cloud …**).
-6. Tap **Start stream**.
+4. **Live → Send to**: choose where the picture goes:
+   - **Matchday Control Center (SRT)**: server address and camera slot (`cam1` to `cam6`), or
+     paste a full `srt://…` link
+   - **YouTube**, **Facebook** or **Twitch**: paste the stream key into the field below the list
+     (**Open YouTube Studio** etc. shows where to find it); ✓ under the field means it is usable
+   - **Other**: a full RTMP/SRT URL; **Record only**: nothing goes live
+5. Optional: under **Live → Record** tick **Also record to the phone** or **… to the cloud**
+   (bucket settings under **Cloud …**).
+6. Tap the green **Go live** button at the bottom of the panel.
 
 Keep the phone plugged in for full matches. 1080p streaming plus tracking drains a battery
 quickly.
@@ -265,9 +299,10 @@ quickly.
    Wi-Fi settings with the password shown there.
 3. Optional, recommended at the pitch: **Setup → Add Wi-Fi network …** puts the Falcon on your
    router or the phone's hotspot. Then connect the phone to the same network and tap **Connect**.
-   From then on the phone does not need the Falcon's hotspot: with Bluetooth on, **Connect**
-   recognises the Falcon and finds it on the shared network.
-4. **Live**: pick the quality, set the destination under **Setup**, tap **Start sending**.
+   From then on the phone does not need the Falcon's hotspot: **Connect** finds the Falcon on
+   the shared network and recognises it by its id, no Bluetooth needed.
+4. **Live**: choose the destination under **Send to** and the quality, then tap the green
+   **Go live** button under the picture.
 
 ## Remote control
 
@@ -325,9 +360,14 @@ Full details are in [`Protocol.kt`](app/src/main/java/de/xbg/chamelcon/Protocol.
 ## Falcon protocol (short version)
 
 Control runs over the Falcon's own MQTT broker (port 1883, no login). Short topic codes such
-as `AZR`→`AZA` (firmware version), `BPR`→`BPA` (sport modes), `AVR` (set mode), `ALR` (record),
-`ULWSR`/`ULWCR` (scan/join Wi-Fi; the password is sent Base64-encoded) and JSON topics for the
-pitch boundary (`ElecFence…`).
+as `AZR`→`AZA` (firmware version, serials, hence the id), `BPR`→`BPA` (sport modes), `AVR` (set mode), `ALR` (record),
+`ULWSR`/`ULWCR` (scan/join Wi-Fi; the password is sent Base64-encoded), `AYR` (aim: direction
+0 up / 1 down / 2 left / 3 right, then 1 start / 2 stop), `APR`→`APA` (highlight mark: result,
+u16 count; the marks land in `<day>/.data/<recording>.mark` on the card as JSON with seconds),
+`DFR`→`DFA` (pan/tilt in 1/100 degree), `CXR` (switch off) and JSON topics for the pitch
+boundary (`ElecFence…`) and the scoreboard (`ScoreboardSetReq`, `ScoreboardGetReq`,
+`ScoreboardClockCtrlReq` with `START`/`STOP`, `ScoreboardClockTimeSetReq`; style 5 has the clock,
+colours are 0xRRGGBB).
 
 Settings and recording, as used since 0.21:
 
@@ -354,9 +394,13 @@ unit) and a fixed WPA2 password derived from that name (first 11 hex digits of
 SHA-256(name + a fixed salt)). The firmware sets it on every start and the official app
 computes it the same way, so it cannot be changed.
 
-Discovery: the Falcon advertises over Bluetooth LE with its id (`Xbt-F-…`, also its hotspot
-name) as local name and in the manufacturer data. The advertisement does not carry its address
-on a router, so the app searches the local network for the MQTT port.
+Discovery: the app searches the local network for the MQTT port (1883) and sends `AZR` to each
+host that has it open. A Falcon answers `AZA`: four version bytes (firmware a.b.c, hardware),
+then its CPU serial (16 hex characters) and its device serial. Its id is `Xbt-F-` plus the last
+six hex digits of SHA-256(CPU serial), the same rule the firmware uses for its hotspot name, so
+the answer alone tells which Falcon it is. The Falcon also advertises over Bluetooth LE with its
+id as local name and in the manufacturer data; the app uses that only when no Falcon is on any
+network the phone is on, to offer joining the Falcon's hotspot.
 
 Details are in the [`falcon`](app/src/main/java/de/xbg/chamelcon/falcon) package, starting
 with [`FalconProtocol.kt`](app/src/main/java/de/xbg/chamelcon/falcon/FalconProtocol.kt).

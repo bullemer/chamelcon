@@ -111,6 +111,33 @@ object FalconProtocol {
     fun parseVersion(aza: ByteArray): String? =
         if (aza.size >= 3) "${aza[0].toInt() and 0xFF}.${aza[1].toInt() and 0xFF}.${aza[2].toInt() and 0xFF}" else null
 
+    /** What a Falcon says about itself in AZA; [id] is null when the answer has no CPU serial. */
+    data class Version(val firmware: String, val hardware: Int, val cpuSerial: String, val deviceSerial: String) {
+        val id: String? get() = cpuSerial.takeIf { it.isNotEmpty() }?.let(::idFromCpuSerial)
+    }
+
+    /**
+     * AZA in full: four version bytes (a.b.c, hardware), then the CPU serial (16 hex characters)
+     * and the device serial, NUL-padded. Null for anything shorter (another MQTT broker, say).
+     */
+    fun parseVersionInfo(aza: ByteArray): Version? {
+        if (aza.size < 4) return null
+        val end = (4 until aza.size).firstOrNull { aza[it].toInt() == 0 } ?: aza.size
+        val text = String(aza, 4, end - 4, Charsets.US_ASCII)
+        val serial = text.take(16).takeIf { Regex("[0-9a-fA-F]{16}").matches(it) } ?: ""
+        return Version("${aza[0].toInt() and 0xFF}.${aza[1].toInt() and 0xFF}.${aza[2].toInt() and 0xFF}",
+            aza[3].toInt() and 0xFF, serial, if (serial.isEmpty()) text else text.substring(16))
+    }
+
+    /**
+     * The Falcon's id (= its hotspot name) from its CPU serial: the firmware names its hotspot
+     * "Xbt-F-" + the last six hex digits of SHA-256(serial) (get_cpuinfo.sh / dragonfly_wifi_init.sh).
+     * So a Falcon found on the network tells which one it is, without Bluetooth.
+     */
+    fun idFromCpuSerial(serial: String): String =
+        "Xbt-F-" + java.security.MessageDigest.getInstance("SHA-256").digest(serial.trim().toByteArray(Charsets.US_ASCII))
+            .joinToString("") { "%02x".format(it) }.takeLast(6)
+
     /**
      * JSON for ULWCR. The Falcon Base64-decodes `password` (falcon::Base64Decode in
      * falcon_uploader) before handing it to wpa_supplicant; a plain password ends up as junk

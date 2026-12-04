@@ -50,6 +50,21 @@ class FalconProtocolTest {
         assertEquals("3.1.5", FalconProtocol.parseVersion(hex("0301050a")))
     }
 
+    @Test fun versionAnswerNamesTheFalcon() {
+        // AZA layout as a 6.2.1 Falcon sends it: version bytes, CPU serial, device serial, NUL padding
+        // (serials made up; the id follows from SHA-256 of the CPU serial, as in the firmware)
+        val aza = hex("0602010a") + "0123456789abcdefSMFaTEST0001".toByteArray() + ByteArray(8)
+        val v = FalconProtocol.parseVersionInfo(aza)!!
+        assertEquals("6.2.1", v.firmware); assertEquals(10, v.hardware)
+        assertEquals("0123456789abcdef", v.cpuSerial); assertEquals("SMFaTEST0001", v.deviceSerial)
+        assertEquals("Xbt-F-76929f", v.id)
+        assertEquals("Xbt-F-76929f", FalconProtocol.idFromCpuSerial(" 0123456789abcdef "))
+        // no CPU serial: no id, but still the firmware
+        val bare = FalconProtocol.parseVersionInfo(hex("0301050a") + "SMFaTEST".toByteArray())!!
+        assertEquals("3.1.5", bare.firmware); assertNull(bare.id); assertEquals("SMFaTEST", bare.deviceSerial)
+        assertNull(FalconProtocol.parseVersionInfo(hex("0602")))
+    }
+
     @Test fun wifiJsonEscapesSsidAndBase64EncodesPassword() {
         // "a\\b" -> Base64 "YVxi"; the Falcon decodes the password before using it
         assertEquals("{\"ssid\":\"My \\\"Net\\\"\",\"password\":\"YVxi\"}", FalconProtocol.wifiConfigJson("My \"Net\"", "a\\b"))

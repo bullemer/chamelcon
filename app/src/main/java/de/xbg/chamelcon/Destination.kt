@@ -14,19 +14,24 @@ object Destination {
      * the app enforces. The screens keep the stream within them.
      */
     enum class Platform(val key: String, val label: String, val server: String?, val keyHelp: String,
-                        val maxBitrate: Int = 0, val maxHeight: Int = 0) {
+                        val maxBitrate: Int = 0, val maxHeight: Int = 0,
+                        /** The platform's page where the user finds the stream key. */
+                        val dashboard: String? = null, val dashboardLabel: String? = null) {
         YOUTUBE("youtube", "YouTube", "rtmps://a.rtmps.youtube.com/live2",
-            "YouTube Studio → Create → Go live → Stream → \"Stream key\"."),
+            "YouTube Studio → Create → Go live → Stream → \"Stream key\".",
+            dashboard = "https://studio.youtube.com/", dashboardLabel = "Open YouTube Studio"),
         FACEBOOK("facebook", "Facebook", "rtmps://live-api-s.facebook.com:443/rtmp",
             "Facebook → Live video → Streaming software → \"Stream key\". Takes up to 1080p and about 6 Mbit/s; the app stays within that.",
-            maxBitrate = 6_000_000, maxHeight = 1080),
+            maxBitrate = 6_000_000, maxHeight = 1080,
+            dashboard = "https://www.facebook.com/live/producer", dashboardLabel = "Open Facebook Live Producer"),
         TWITCH("twitch", "Twitch", "rtmps://ingest.global-contribute.live-video.net/app",
             "Twitch Creator Dashboard → Settings → Stream → \"Primary stream key\". Takes up to 1080p and 6 Mbit/s; the app stays within that.",
-            maxBitrate = 6_000_000, maxHeight = 1080),
+            maxBitrate = 6_000_000, maxHeight = 1080,
+            dashboard = "https://dashboard.twitch.tv/settings/stream", dashboardLabel = "Open Twitch dashboard"),
         URL("url", "Other (RTMP/SRT URL)", null,
             "Full address incl. key, e.g. rtmp://server/app/key or srt://host:port?streamid=…"),
         RECORD("record", "Record only (no live stream)", null,
-            "Nothing is sent live. The picture is recorded to the phone, to your cloud bucket or both, as ticked under \"Also record to …\"; with nothing ticked it goes to the phone (to the bucket if one is set up).");
+            "Nothing is sent live. The picture is recorded to the phone, to your cloud bucket or both, as ticked under \"Record\" below; with nothing ticked it goes to the phone (to the bucket if one is set up).");
 
         companion object {
             fun of(key: String?) = entries.firstOrNull { it.key == key } ?: YOUTUBE
@@ -37,6 +42,9 @@ object Destination {
     const val RECORD_ONLY = "record://cloud"
 
     private val urlPattern = Regex("^(rtmps?|rtsps?|srt|udp)://.+", RegexOption.IGNORE_CASE)
+
+    /** [s] is a full stream address rather than a bare key. */
+    fun urlPatternMatches(s: String) = urlPattern.matches(s.trim())
 
     /** URL for the encoder, or null when [input] (key or URL) is unusable; see [problem]. */
     fun url(p: Platform, input: String): String? {

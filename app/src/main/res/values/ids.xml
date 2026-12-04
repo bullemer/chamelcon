@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- View tag: a button's own background tint, restored after a temporary colour -->
+    <item name="tint_original" type="id" />
+</resources>

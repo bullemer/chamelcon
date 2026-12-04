@@ -59,7 +59,8 @@ object FalconStatus {
 
     enum class RecState(val label: String) { RECORDING("Recording"), PAUSED("Paused"), IDLE("Not recording"), COUNTDOWN("Recording starts soon"), UNKNOWN("?") }
     /** [seconds] recorded so far, [saving] = the Falcon is still writing the file after a stop. */
-    data class Record(val state: RecState, val errorCode: Int = 0, val seconds: Int = 0, val saving: Boolean = false) {
+    /** [marks] = highlights marked in this recording (AKA only). */
+    data class Record(val state: RecState, val errorCode: Int = 0, val seconds: Int = 0, val saving: Boolean = false, val marks: Int = 0) {
         val active get() = state == RecState.RECORDING || state == RecState.PAUSED
         /** What the status lines show: state, time, and why a start was refused. */
         fun text(): String = when {
@@ -78,11 +79,26 @@ object FalconStatus {
             if (b.size >= 7) u32(b, 3) else 0, b.size >= 9 && b[8].toInt() != 0)
     }
 
-    /** AKA: the answer to the state question. It has no error code. */
+    /** AKA: the answer to the state question: state, u32 seconds, ai, boundary, origin, u16 countdown, u16 marks. No error code. */
     fun parseRecordState(b: ByteArray): Record? {
         if (b.isEmpty()) return null
-        return Record(recState(b[0].toInt() and 0xFF), 0, if (b.size >= 5) u32(b, 1) else 0)
+        return Record(recState(b[0].toInt() and 0xFF), 0, if (b.size >= 5) u32(b, 1) else 0, marks = if (b.size >= 12) u16(b, 10) else 0)
     }
+
+    // ---------------------------------------------------------------- aim, highlights, power off
+    /** AYR: hold-to-move like the XbotGo joystick. Direction 0 up, 1 down, 2 left, 3 right. */
+    enum class Aim(val code: Int) { UP(0), DOWN(1), LEFT(2), RIGHT(3) }
+    /** Operation: 1 = start moving, 2 = stop, 0 = one short step. */
+    fun aimPayload(d: Aim, op: Int) = byteArrayOf(d.code.toByte(), op.toByte())
+
+    /** APA (answer to a highlight mark, APR): u8 result (0 = marked, 1 = not recording), u16 marks so far. */
+    data class MarkResult(val marked: Boolean, val count: Int)
+    fun parseMark(b: ByteArray): MarkResult? = if (b.size < 3) null else MarkResult(b[0].toInt() == 0, u16(b, 1))
+
+    /** DFA (packed, 12 B): u16 result, i32 pan, u8 status, i32 tilt, u8 status; angles in hundredths of a degree. */
+    fun parseMotorAngles(b: ByteArray): Pair<Double, Double>? =
+        if (b.size < 11) null else Pair(s32(b, 2) / 100.0, s32(b, 7) / 100.0)
+    private fun s32(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
 
     /**
      * The record state after an AKA answer. The answer has no error code, so the reason why the
@@ -219,7 +235,7 @@ object FalconStatus {
         43 to "Basketball half court, player tracking (high)", 44 to "Basketball full court, player tracking (high)",
     )
     /** 0 is what the Falcon reports after power-on, before any mode was set. */
-    fun modeLabel(id: Int): String = if (id == 0) "none selected" else Modes.all.firstOrNull { it.id == id }?.label ?: extraLabels[id] ?: "Mode $id"
+    fun modeLabel(id: Int): String = if (id == 0) "no sport mode" else Modes.all.firstOrNull { it.id == id }?.label ?: extraLabels[id] ?: "Mode $id"
 
     private fun u16(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF)
     private fun u32(b: ByteArray, o: Int) = (u16(b, o) shl 16) or u16(b, o + 2)
