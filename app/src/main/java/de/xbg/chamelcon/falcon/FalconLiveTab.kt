@@ -88,6 +88,10 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
     private lateinit var markBtn: Button
     private lateinit var aimButtons: List<Button>
     private lateinit var coverBox: FrameLayout
+    private lateinit var sendFrom: Spinner
+    private lateinit var selfQuality: Spinner
+    private lateinit var directBox: android.widget.LinearLayout
+    private lateinit var phoneBox: android.widget.LinearLayout
     /** Where the stream goes (Live tab). */
     lateinit var sendTo: FalconSendTo; private set
 
@@ -183,7 +187,14 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
 
     /** Under the preview: the main buttons and the last message. */
     private fun actions() = ui.column().apply {
-        startBtn = ui.small("Start sending") { if (sending) stop("Stopped") else start() }
+        startBtn = ui.small("Start sending") {
+            when {
+                sending -> stop("Stopped")
+                direct && selfLiveOn -> stopDirect()
+                direct -> startDirect()
+                else -> start()
+            }
+        }
         sdRecBtn = ui.small("● SD") {
             val active = host.control?.state?.record?.let { it.active || it.state == FalconStatus.RecState.COUNTDOWN } == true
             record(if (active) FalconStatus.RecordCmd.STOP else FalconStatus.RecordCmd.START)
@@ -198,6 +209,7 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         addView(android.widget.LinearLayout(context).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             fun lp(w: Float) = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, w)
+            startBtn.maxLines = 1; startBtn.ellipsize = android.text.TextUtils.TruncateAt.END
             addView(startBtn, lp(2.2f)); addView(sdRecBtn, lp(0.9f)); addView(markBtn, lp(0.8f)); addView(muteBtn, lp(0.9f)); addView(previewBtn, lp(1f))
         })
         // One line, so a long message does not shrink the preview.
@@ -215,6 +227,33 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         sendTo.onChange = { host.render() }
         addView(sendTo.view)
 
+        // Who sends: this phone (it pulls the Falcon's picture and forwards it) or the Falcon itself.
+        addView(ui.section("Sent by"))
+        sendFrom = ui.spinner(listOf("This phone", "The Falcon itself (phone not needed)"))
+        sendFrom.setSelection(if (direct) 1 else 0)
+        onPick(sendFrom) { pos ->
+            val d = pos == 1
+            if (d == direct) return@onPick
+            if (sending || selfLiveOn) { sendFrom.setSelection(if (direct) 1 else 0); setStatus("Stop the stream before changing who sends it"); return@onPick }
+            prefs.edit().putBoolean("falconDirect", d).apply()
+            showSendFrom(); host.render()
+        }
+        addView(sendFrom)
+        directBox = ui.column().apply {
+            addView(ui.note("The Falcon sends to the address above on its own: this phone can be closed or leave. " +
+                "The Falcon needs internet for that (a Wi-Fi with internet or this phone's hotspot; not its own hotspot). " +
+                "Sound: the Falcon's microphone. The scoreboard is in the picture."))
+            addView(ui.section("Quality of the Falcon's stream"))
+            selfQuality = ui.spinner(FalconStatus.SelfQuality.entries.map { it.label })
+            selfQuality.setSelection(prefs.getInt("falconSelfQuality", 0).coerceIn(0, FalconStatus.SelfQuality.entries.size - 1))
+            onPick(selfQuality) { pos -> prefs.edit().putInt("falconSelfQuality", pos).apply() }
+            addView(selfQuality)
+            addView(ui.note("Recording on the phone or in the cloud is not possible this way (nothing comes to the phone). The SD card can record at the same time."))
+        }
+        addView(directBox)
+        phoneBox = ui.column()
+        addView(phoneBox)
+        phoneBox.apply {
         addView(ui.section("Stream quality"))
         quality = ui.spinner(FalconProtocol.qualities.map { it.first().label })
         quality.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -262,6 +301,36 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         cloudLine = ui.note("")
         addView(cloudLine)
         addView(ui.note("Recording on the Falcon's own SD card: SD card tab, or ● SD under the picture."))
+        }
+        showSendFrom()
+    }
+
+    private fun showSendFrom() {
+        directBox.visibility = if (direct) View.VISIBLE else View.GONE
+        phoneBox.visibility = if (direct) View.GONE else View.VISIBLE
+    }
+
+    // ---------------------------------------------------------------- the Falcon streams by itself
+    private val direct get() = prefs.getBoolean("falconDirect", false)
+    private val selfLiveOn get() = host.control?.state?.selfLive == FalconStatus.SelfLive.LIVE
+    private var selfFailShown = false
+    private var selfLiveSeen = false
+
+    private fun startDirect() {
+        val c = host.control ?: return
+        val url = sendTo.directTarget() ?: run { setStatus(sendTo.directProblem()); host.showTab("Live"); return }
+        host.saveSettings()
+        val q = FalconStatus.SelfQuality.entries[selfQuality.selectedItemPosition.coerceAtLeast(0)]
+        prefs.edit().putString("falconSelfName", sendTo.shortName()).apply()
+        val noInternet = host.net.pathTo(host.address).via == FalconNet.Via.FALCON_HOTSPOT && !url.contains("://192.168.") && !url.contains("://10.")
+        setStatus("Asking the Falcon to go live …" + if (noInternet) " (on its own hotspot the Falcon has no internet)" else "")
+        selfFailShown = false
+        host.bg({ setStatus("The Falcon did not start: $it") }) { c.selfLiveStart(url, q) }
+    }
+
+    private fun stopDirect() {
+        val c = host.control ?: return
+        host.bg({ setStatus("Not stopped: $it") }) { c.selfLiveStop(); setStatus("The Falcon's stream is stopped") }
     }
 
     /** Camera tab: how the Falcon films. */
@@ -539,16 +608,31 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         tint(sdRecBtn, if (sdBusy) 0xFFB71C1C.toInt() else null)
         sdBadge.visibility = if (connected && rec != null && (sdBusy || rec.saving)) View.VISIBLE else View.GONE
         sdBadge.text = "SD  " + (rec?.text() ?: "") + (rec?.marks?.takeIf { it > 0 }?.let { "  ★ $it" } ?: "")
+        val selfLive = s?.selfLive == FalconStatus.SelfLive.LIVE
+        val selfName = prefs.getString("falconSelfName", null) ?: sendTo.shortName()
         startBtn.isEnabled = connected || sending
         startBtn.text = when {
             recordOnly -> "■ Stop recording"
             sending -> "■ Stop sending"
+            direct && selfLive -> "■ Stop the Falcon's stream"
+            direct -> "▶ Falcon goes live: ${sendTo.shortName()}"
             host.outputTarget() == de.xbg.chamelcon.Destination.RECORD_ONLY -> "● Start recording"
             else -> "▶ Go live: ${sendTo.shortName()}"
         }
-        tint(startBtn, if (sending) 0xFFC62828.toInt() else 0xFF2E7D32.toInt())
-        liveBadge.visibility = if (sending) View.VISIBLE else View.GONE
-        liveBadge.text = (if (recordOnly) "● REC  phone" else "● LIVE  ${sendTo.shortName()}") + if (sound.muted) "  ·  NO SOUND" else ""
+        tint(startBtn, if (sending || (direct && selfLive)) 0xFFC62828.toInt() else 0xFF2E7D32.toInt())
+        // The Falcon's own stream also shows when it was started earlier (or by another phone).
+        liveBadge.visibility = if (sending || selfLive) View.VISIBLE else View.GONE
+        liveBadge.text = when {
+            sending && recordOnly -> "● REC  phone"
+            sending -> "● LIVE  ${sendTo.shortName()}" + if (sound.muted) "  ·  NO SOUND" else ""
+            else -> "● LIVE from the Falcon  ·  $selfName"
+        }
+        if (direct && selfLive && !selfLiveSeen) setStatus("The Falcon is live on its own: this phone can be closed")
+        selfLiveSeen = selfLive
+        if (s?.selfLiveFailed == true && !selfFailShown) {
+            selfFailShown = true
+            setStatus("The Falcon could not start: check the key/address and its internet")
+        }
         previewBtn.text = if (previewOn) "👁 On" else "👁 Off"
         if (!previewOn) previewMsg.text = "Preview off" else if (session == null) previewMsg.text = if (connected) "Starting preview …" else "Connect to see the picture"
         // Pull only when someone looks at it (preview on screen) or it is being sent.
@@ -739,7 +823,11 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         val ladder = levels
         sessionLevels = ladder
         session = FalconSession(h, id, ladder, ip, FalconProtocol.DEFAULT_SRT_PORT, p.socketFactory, p.network, host.net, fanout) { t ->
-            setStatus(t); host.post { if (!sending) previewMsg.text = if (t.startsWith("Receiving")) "" else t }
+            // The pull's progress belongs to the preview; the status line only while this phone sends
+            // (it would hide messages such as why the Falcon's own stream did not start).
+            if (sending) setStatus(t)
+            // Once frames arrive the message goes, also while sending (it stayed over the picture).
+            host.post { if (t.startsWith("Receiving")) previewMsg.text = "" else if (!sending) previewMsg.text = t }
         }.also { it.start() }
         lastBytes = 0; lastFrames = 0
         handler.removeCallbacks(tick); handler.post(tick)

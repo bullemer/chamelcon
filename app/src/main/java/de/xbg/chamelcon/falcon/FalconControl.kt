@@ -22,6 +22,10 @@ class FalconControl(
         /** Zoom as the Falcon reports it (10 = 1.0x … 30 = 3.0x); null until it has. */
         val zoom: Int? = null,
         val error: String? = null,
+        /** The Falcon's own live stream (no phone in between); null until it has answered. */
+        val selfLive: FalconStatus.SelfLive? = null,
+        /** The last own-stream start failed (kept until the next start). */
+        val selfLiveFailed: Boolean = false,
     ) {
         /** null until the Falcon has answered. */
         val sdPresent get() = sd?.present
@@ -67,6 +71,7 @@ class FalconControl(
                 l.publish("CTR", byteArrayOf(1))        // battery (answer arrives as AJR)
                 l.publish("AKR", byteArrayOf(1))        // record state -> AKA
                 l.publish("CSR", byteArrayOf(1))        // SD card -> CSA
+                l.publish("IBJR", byteArrayOf(1))       // own live stream -> IBJA
                 n++
                 Thread.sleep(5000)
             } catch (_: InterruptedException) {
@@ -86,6 +91,11 @@ class FalconControl(
         l.subscribe("AMR") { _, p -> FalconStatus.parseRecordEvent(p)?.let(::onRecordEvent) }
         l.subscribe("CSA") { _, p -> FalconStatus.parseSdCard(p)?.let { sd -> update { it.copy(sd = sd) } } }
         l.subscribe("DCA") { _, p -> FalconStatus.parseZoom(p)?.let { z -> update { it.copy(zoom = z) } } }
+        for (t in listOf("IBJA", "IBLR")) l.subscribe(t) { _, p ->
+            FalconStatus.parseSelfLive(p)?.let { s ->
+                update { it.copy(selfLive = s, selfLiveFailed = it.selfLiveFailed || s == FalconStatus.SelfLive.FAILED) }
+            }
+        }
         l.subscribe("SrtStreamStatus") { _, p -> update { it.copy(streaming = String(p).contains(":1")) } }
         link = l
         val fw = l.firmwareVersion()
@@ -189,6 +199,25 @@ class FalconControl(
         link?.request("APR", "APA", byteArrayOf(1), 4000)?.let(FalconStatus::parseMark)?.also { m ->
             if (m.marked) update { it.copy(record = it.record?.copy(marks = m.count)) }
         }
+
+    /**
+     * The Falcon streams to [url] by itself; the phone may leave afterwards. A stream still
+     * running (also one to a receiver that is gone) is stopped first, or the start fails. Blocking.
+     */
+    fun selfLiveStart(url: String, q: FalconStatus.SelfQuality) {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        val payload = FalconStatus.selfLivePayload(url, q)
+        update { it.copy(selfLiveFailed = false) }
+        if (state.selfLive == FalconStatus.SelfLive.LIVE) { l.publish("IBKR", byteArrayOf(1)); Thread.sleep(1500) }
+        l.publish("IBIR", payload)
+        l.publish("IBJR", byteArrayOf(1))
+    }
+
+    fun selfLiveStop() {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        l.publish("IBKR", byteArrayOf(1))
+        l.publish("IBJR", byteArrayOf(1))
+    }
 
     /** Switches the Falcon off (it stops a recording first). True when it confirmed. Blocking. */
     fun powerOff(): Boolean = link?.request("CXR", "CXA", byteArrayOf(0), 5000) != null

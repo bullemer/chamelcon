@@ -85,6 +85,26 @@ object FalconStatus {
         return Record(recState(b[0].toInt() and 0xFF), 0, if (b.size >= 5) u32(b, 1) else 0, marks = if (b.size >= 12) u16(b, 10) else 0)
     }
 
+    // ---------------------------------------------------------------- the Falcon's own live stream
+    /**
+     * The Falcon streams by itself (firmware RTMPPushService, librtmp in its FFmpeg with OpenSSL):
+     * IBIR = start (rtmp(s) address NUL-padded to 512 bytes + resolution), IBKR = stop,
+     * IBJR -> IBJA = state, IBLR = state changes. State byte: 0 live, 1 start failed, 6 idle
+     * (anything else, e.g. right after power-on: idle). 4K is refused. H.264 + AAC, 30 fps.
+     */
+    enum class SelfLive { IDLE, LIVE, FAILED }
+    fun parseSelfLive(b: ByteArray): SelfLive? = when (b.firstOrNull()?.toInt()?.and(0xFF)) {
+        null -> null; 0 -> SelfLive.LIVE; 1 -> SelfLive.FAILED; else -> SelfLive.IDLE
+    }
+    /** Resolution of the Falcon's own stream (bitrates as measured: the Falcon chooses them). */
+    enum class SelfQuality(val code: Int, val label: String) { P1080(1, "1080p · about 3 Mbit/s"), P720(0, "720p · about 1.6 Mbit/s") }
+    const val SELF_URL_MAX = 511
+    fun selfLivePayload(url: String, q: SelfQuality): ByteArray {
+        val u = url.trim().toByteArray(Charsets.UTF_8)
+        require(u.size <= SELF_URL_MAX) { "the address is too long for the Falcon (at most $SELF_URL_MAX characters)" }
+        return u + ByteArray(512 - u.size) + byteArrayOf(q.code.toByte())
+    }
+
     // ---------------------------------------------------------------- aim, highlights, power off
     /** AYR: hold-to-move like the XbotGo joystick. Direction 0 up, 1 down, 2 left, 3 right. */
     enum class Aim(val code: Int) { UP(0), DOWN(1), LEFT(2), RIGHT(3) }

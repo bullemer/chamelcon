@@ -33,6 +33,13 @@
 
 ---
 
+## New in 0.23
+
+- **The Falcon streams by itself**: under Live → Sent by, choose "The Falcon itself". The Falcon
+  sends straight to YouTube, Facebook, Twitch, Matchday Control Center or any rtmp(s):// address
+  (1080p or 720p, with its scoreboard and its own sound); the phone can then be closed. Opening
+  the app again shows the running stream and stops it. See [Features (XbotGo Falcon)](#features-xbotgo-falcon).
+
 ## New in 0.22
 
 - **New layout**: the picture is always visible, whichever tab is open; one status line instead
@@ -242,6 +249,13 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   straight from the card over Wi-Fi, without downloading the whole recording.
 - **Aim by hand** (Camera tab): ◀ ▲ ▼ ▶ turn the Falcon while held, like the XbotGo joystick.
 - **Switch off** (Setup): switches the Falcon off; a recording on the card is saved first.
+- **The Falcon streams by itself** (Live → Sent by → "The Falcon itself"): the Falcon sends
+  RTMP/RTMPS straight to YouTube, Facebook, Twitch, Matchday Control Center (RTMP on port 1935)
+  or any rtmp(s):// address, at 1080p (about 3 Mbit/s) or 720p (about 1.6 Mbit/s). The phone
+  can then be closed or leave; opening the app again shows the running stream and stops it.
+  The Falcon needs internet for this (a Wi-Fi with internet or a phone hotspot, not its own
+  hotspot). Sound is the Falcon's microphone, the scoreboard is in the picture; recording on
+  the phone or in the cloud is not possible this way (the SD card can record at the same time).
 - **Sending live** without re-encoding:
   - to [Matchday Control Center](https://github.com/bullemer/matchday-control-center) (broadcast-control) or any MediaMTX over SRT (own
     camera slot), to YouTube, Facebook or Twitch by stream key, or any RTMP/SRT URL
@@ -364,7 +378,9 @@ as `AZR`→`AZA` (firmware version, serials, hence the id), `BPR`→`BPA` (sport
 `ULWSR`/`ULWCR` (scan/join Wi-Fi; the password is sent Base64-encoded), `AYR` (aim: direction
 0 up / 1 down / 2 left / 3 right, then 1 start / 2 stop), `APR`→`APA` (highlight mark: result,
 u16 count; the marks land in `<day>/.data/<recording>.mark` on the card as JSON with seconds),
-`DFR`→`DFA` (pan/tilt in 1/100 degree), `CXR` (switch off) and JSON topics for the pitch
+`DFR`→`DFA` (pan/tilt in 1/100 degree), `CXR` (switch off), `IBIR` (the Falcon's own RTMP
+stream: rtmp(s) address NUL-padded to 512 bytes + resolution 0 = 720p / 1 = 1080p; 4K refused),
+`IBKR` (stop), `IBJR`→`IBJA` / `IBLR` (state: 0 live, 1 start failed, 6 idle) and JSON topics for the pitch
 boundary (`ElecFence…`) and the scoreboard (`ScoreboardSetReq`, `ScoreboardGetReq`,
 `ScoreboardClockCtrlReq` with `START`/`STOP`, `ScoreboardClockTimeSetReq`; style 5 has the clock,
 colours are 0xRRGGBB).

@@ -11,8 +11,8 @@ android {
         applicationId = "de.xbg.chamelcon"
         minSdk = 26
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.22.0"
+        versionCode = 39
+        versionName = "0.23.0"
     }
 
     buildTypes {

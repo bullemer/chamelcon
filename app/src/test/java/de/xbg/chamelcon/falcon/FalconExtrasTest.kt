@@ -52,6 +52,20 @@ class FalconExtrasTest {
         assertEquals(12, aka.seconds); assertEquals(2, aka.marks)
     }
 
+    @Test fun ownLiveStream() {
+        val p = FalconStatus.selfLivePayload("rtmp://192.168.1.50/live/cam3", FalconStatus.SelfQuality.P1080)
+        assertEquals(513, p.size); assertEquals(1, p[512].toInt())
+        assertEquals("rtmp://192.168.1.50/live/cam3", String(p, 0, 29)); assertEquals(0, p[29].toInt())
+        assertEquals(0, FalconStatus.selfLivePayload("rtmp://x/y", FalconStatus.SelfQuality.P720)[512].toInt())
+        assertTrue(runCatching { FalconStatus.selfLivePayload("rtmp://" + "a".repeat(510), FalconStatus.SelfQuality.P720) }.isFailure)
+        // as the Falcon 6.2.1 answered: 0 live, 1 start failed, 6 idle, 0x98 right after power-on
+        assertEquals(FalconStatus.SelfLive.LIVE, FalconStatus.parseSelfLive(hex("00")))
+        assertEquals(FalconStatus.SelfLive.FAILED, FalconStatus.parseSelfLive(hex("01")))
+        assertEquals(FalconStatus.SelfLive.IDLE, FalconStatus.parseSelfLive(hex("06")))
+        assertEquals(FalconStatus.SelfLive.IDLE, FalconStatus.parseSelfLive(hex("98")))
+        assertNull(FalconStatus.parseSelfLive(ByteArray(0)))
+    }
+
     @Test fun highlightMarks() {
         val json = """[{"type":"start","time":0},{"type":"click","time":10},{"type":"click","time":6}]"""
         assertEquals(listOf(6, 10), FalconHighlights.parse(json))
