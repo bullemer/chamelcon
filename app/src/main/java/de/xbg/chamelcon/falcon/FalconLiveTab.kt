@@ -878,11 +878,16 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         val outNet = outHost?.takeIf { host.net.isLocal(it) }?.let { host.net.pathTo(it).network }
         boundProcess = outNet != null && host.net.bindProcess(outNet)
         val ladder = levels
-        val r = FalconRelay(target, ladder.first().width, ladder.first().height) { setStatus(it) }
-        relay = r; fanout.relay = r
-        // A running preview pull may use a ladder the platform does not take: start it again.
-        if (session != null && sessionLevels != ladder) { session?.stop(); session = null }
-        if (!ensureSession()) { stop("Not started"); return }
+        // From here a failure must go through stop(): it releases the process-wide network binding.
+        try {
+            val r = FalconRelay(target, ladder.first().width, ladder.first().height) { setStatus(it) }
+            relay = r; fanout.relay = r
+            // A running preview pull may use a ladder the platform does not take: start it again.
+            if (session != null && sessionLevels != ladder) { session?.stop(); session = null }
+            if (!ensureSession()) { stop("Not started"); return }
+        } catch (e: Exception) {
+            stop("Not started: ${e.message ?: e.javaClass.simpleName}"); return
+        }
         if (ladder != chosenLevels) de.xbg.chamelcon.Destination.platformOf(target)?.let { p ->
             setStatus("${p.label} takes up to %.0f Mbit/s: sending ${ladder.first().label}".format(p.maxBitrate / 1e6))
         }

@@ -3,6 +3,7 @@ package de.xbg.chamelcon
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 
 /**
  * The microphones a stream can take its sound from: the phone's own and whatever is plugged
@@ -50,7 +51,8 @@ object Mics {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         return am.getDevices(AudioManager.GET_DEVICES_INPUTS).mapNotNull { d ->
             val product = d.productName?.toString().orEmpty()
-            val address = d.address.orEmpty()
+            // getAddress() exists from Android 9; before that the built-in mics share one entry.
+            val address = if (Build.VERSION.SDK_INT >= 28) d.address.orEmpty() else ""
             label(d.type, product, address)?.let { Mic(key(d.type, product, address), it) to d }
         }.distinctBy { it.first.key }
     }

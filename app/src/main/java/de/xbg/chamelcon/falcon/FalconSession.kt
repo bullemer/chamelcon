@@ -59,7 +59,7 @@ class FalconSession(
         var lsock: SrtSocket? = null
         var mq: FalconLink? = null
         try {
-            Srt.startUp()
+            srtLibrary
             // A previous session may still hold the port for a moment: take the next free one
             // (the port is announced to the Falcon in _startPushStream anyway).
             for (port in basePort until basePort + 20) {
@@ -139,5 +139,14 @@ class FalconSession(
                 Thread.sleep(2000)
             }
         } catch (_: InterruptedException) {}
+    }
+
+    private companion object {
+        /**
+         * libsrt is started once per process and stays up: every startUp() needs a matching
+         * cleanUp(), and a cleanUp() racing the asynchronous socket close in [stop] could tear the
+         * library down under a live socket.
+         */
+        val srtLibrary by lazy { Srt.startUp() }
     }
 }

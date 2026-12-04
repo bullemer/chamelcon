@@ -47,6 +47,7 @@ class FalconFinder(private val net: FalconNet, private val prefs: SharedPreferen
             val answers = open.map { ip -> pool.submit<Found?> { ask(ip, sn.path.socketFactory, sn.path.via, wanted) } }
             pool.shutdown()
             answers.mapNotNull { runCatching { it.get(15, TimeUnit.SECONDS) }.getOrNull() }.forEach { found.putIfAbsent(it.ip, it) }
+            pool.shutdownNow()  // a device that never answered does not keep its thread
         }
         found.values.firstOrNull { it.id != null && it.id.equals(wanted, ignoreCase = true) }?.let { prefs.edit().putString("falconLanHost", it.ip).apply() }
         return found.values.toList()
@@ -68,7 +69,7 @@ class FalconFinder(private val net: FalconNet, private val prefs: SharedPreferen
                 open.add(ip)
             }
         }
-        pool.shutdown(); pool.awaitTermination(30, TimeUnit.SECONDS)
+        pool.shutdown(); if (!pool.awaitTermination(30, TimeUnit.SECONDS)) pool.shutdownNow()
         return open.sorted()
     }
 
