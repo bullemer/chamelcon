@@ -30,6 +30,8 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
     private lateinit var bcPassword: EditText
     private lateinit var wifiBox: LinearLayout
     private lateinit var wifiResult: TextView
+    private lateinit var sdLine: TextView
+    private var sdShown: String? = null
     private lateinit var hotspotName: TextView
     private lateinit var hotspotPass: TextView
     private lateinit var showPassBtn: android.widget.Button
@@ -97,6 +99,12 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { showOutput(); save() }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
+
+        addView(ui.label("SD card in the Falcon", bold = true, size = 16f).apply { setPadding(0, ui.dp(20), 0, ui.dp(2)) })
+        sdLine = ui.note("")
+        addView(sdLine)
+        addView(ui.button("Format SD card …") { FalconSdFormat.ask(host) { sdLine.text = it } })
+        addView(ui.note("The Falcon records only on a card it has formatted itself. A card it cannot use shows red on its display."))
 
         addView(ui.label("Falcon on Wi-Fi", bold = true, size = 16f).apply { setPadding(0, ui.dp(20), 0, ui.dp(2)) })
         addView(ui.note("Router at the pitch, home Wi-Fi, or this phone's hotspot (turn the hotspot on first). " +
@@ -219,6 +227,13 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
     }
 
     // ---------------------------------------------------------------- Wi-Fi
+    /** The card as the Falcon reports it; a format result stays on screen until the card state changes. */
+    override fun render() {
+        if (!::sdLine.isInitialized) return
+        val t = if (!host.connected) "Connect to see the card." else host.control?.state?.sd?.text()?.replaceFirstChar { it.uppercase() } ?: "Reading …"
+        if (t != sdShown) { sdShown = t; sdLine.text = t }
+    }
+
     override fun onShown() = loadWifi()
     override fun onConnected() = loadWifi()
 

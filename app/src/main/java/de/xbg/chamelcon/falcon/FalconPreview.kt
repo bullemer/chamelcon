@@ -116,6 +116,8 @@ class FalconFanout : FalconDepay.Sink {
     @Volatile var preview: FalconPreview? = null
     /** Cloud recording of the same frames (no re-encode). */
     @Volatile var recorder: FalconDepay.Sink? = null
+    /** Mute and the choice of microphone for what is sent and recorded. */
+    @Volatile var sound: FalconSound? = null
 
     override fun onVideo(nals: List<ByteArray>, keyFrame: Boolean, ptsMs: Long, sps: ByteArray?, pps: ByteArray?) {
         val t = timeline.map(ptsMs)
@@ -126,7 +128,10 @@ class FalconFanout : FalconDepay.Sink {
 
     override fun onAudio(aac: ByteArray, ptsMs: Long, sampleRate: Int, channels: Int) {
         val t = timeline.map(ptsMs)
-        relay?.onAudio(aac, t, sampleRate, channels)
-        recorder?.onAudio(aac, t, sampleRate, channels)
+        val r = relay; val rec = recorder
+        if (r == null && rec == null) return   // preview only: no sound, and no open microphone
+        val frame = sound?.frame(aac, sampleRate, channels) ?: aac
+        r?.onAudio(frame, t, sampleRate, channels)
+        rec?.onAudio(frame, t, sampleRate, channels)
     }
 }

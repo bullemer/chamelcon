@@ -17,14 +17,21 @@ class FalconControl(
         val battery: FalconStatus.Battery? = null,
         val modes: FalconStatus.ModeList? = null,
         val record: FalconStatus.Record? = null,
-        val sdPresent: Boolean? = null,
+        val sd: FalconStatus.SdCard? = null,
         val streaming: Boolean = false,
+        /** Zoom as the Falcon reports it (10 = 1.0x … 30 = 3.0x); null until it has. */
+        val zoom: Int? = null,
         val error: String? = null,
-    )
+    ) {
+        /** null until the Falcon has answered. */
+        val sdPresent get() = sd?.present
+    }
 
     @Volatile var state = State(); private set
     @Volatile private var running = false
     @Volatile private var link: FalconLink? = null
+    /** Time of a start that asked for the pitch boundary and has not been answered yet (0 = none). */
+    @Volatile private var boundaryStartAt = 0L
     private var thread: Thread? = null
 
     private fun update(f: (State) -> State) { synchronized(this) { state = f(state) }; onChange(state) }
@@ -75,16 +82,18 @@ class FalconControl(
     private fun connect(): FalconLink {
         val l = FalconLink(host, socketFactory)
         l.subscribe("AJR") { _, p -> FalconStatus.parseBattery(p)?.let { b -> update { it.copy(battery = b) } } }
-        l.subscribe("AKA") { _, p -> FalconStatus.parseRecord(p)?.let { r -> update { it.copy(record = r) } } }
-        l.subscribe("AMR") { _, p -> FalconStatus.parseRecord(p)?.let { r -> update { it.copy(record = r) } } }
-        l.subscribe("CSA") { _, p -> update { it.copy(sdPresent = FalconStatus.sdPresent(p)) } }
+        l.subscribe("AKA") { _, p -> FalconStatus.parseRecordState(p)?.let { r -> update { it.copy(record = FalconStatus.afterStateAnswer(it.record, r)) } } }
+        l.subscribe("AMR") { _, p -> FalconStatus.parseRecordEvent(p)?.let(::onRecordEvent) }
+        l.subscribe("CSA") { _, p -> FalconStatus.parseSdCard(p)?.let { sd -> update { it.copy(sd = sd) } } }
+        l.subscribe("DCA") { _, p -> FalconStatus.parseZoom(p)?.let { z -> update { it.copy(zoom = z) } } }
         l.subscribe("SrtStreamStatus") { _, p -> update { it.copy(streaming = String(p).contains(":1")) } }
         link = l
         val fw = l.firmwareVersion()
         // No _connect probe here: the Falcon serves one controller at a time and ignores it while
         // busy (pitch setup, a session that has not timed out yet), which looked like a wrong id.
         // Wrong ids are caught when searching and when the stream starts.
-        update { it.copy(connected = true, firmware = fw, error = null) }
+        // The record state is asked again: what was shown before the link dropped may be over.
+        update { it.copy(connected = true, firmware = fw, error = null, record = null) }
         return l
     }
 
@@ -100,9 +109,109 @@ class FalconControl(
         return ok
     }
 
-    /** Recording command; the result arrives as AMR (see [State.record]). */
-    fun record(cmd: FalconStatus.RecordCmd) {
-        link?.publish("ALR", FalconStatus.recordPayload(cmd))
-        link?.publish("AKR", byteArrayOf(1))
+    /** The record settings of the sport mode in use (rotation range …); null without an answer. Blocking. */
+    fun recordParams(): FalconStatus.RecordParams? =
+        link?.request("ANR", "ANA", byteArrayOf(1), 4000)?.let(FalconStatus::parseRecordParams)
+
+    /**
+     * Changes record settings of the current sport mode (rotation range, auto zoom, auto
+     * tracking, anti-flicker, recording quality) and returns what the Falcon then reports. The
+     * Falcon keeps them per mode and takes them only while it is not recording. Blocking.
+     */
+    fun changeRecordParams(change: (FalconStatus.RecordParams) -> FalconStatus.RecordParams): FalconStatus.RecordParams? {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        if (state.record?.active == true) throw IllegalStateException("stop the recording on the Falcon first")
+        val now = recordParams() ?: throw IllegalStateException("the Falcon did not send its settings")
+        l.publish("AOR", change(now).payload())
+        Thread.sleep(600)   // AOR has no answer of its own
+        return recordParams()
     }
+
+    fun setRotationRange(degrees: Int): FalconStatus.RecordParams? = changeRecordParams {
+        if (it.rotationRange == de.xbg.chamelcon.Tuning.FALCON_NO_LIMIT) throw IllegalStateException("this sport mode has no rotation limit")
+        it.withRotationRange(degrees)
+    }
+
+    /** Anti-flicker choices of this Falcon (0 auto, 1 = 50 Hz, 2 = 60 Hz); null without an answer. Blocking. */
+    fun flickerChoices(): List<Int>? = link?.request("CRR", "CRA", byteArrayOf(1), 4000)?.let(FalconStatus::parseFlickerList)
+
+    /** Is the white balance locked? null when the Falcon does not answer (older firmware). Blocking. */
+    fun whiteBalanceLocked(): Boolean? =
+        link?.request("GWBLR", "GWBLA", "{}".toByteArray(), 4000)?.let { FalconStatus.jsonBool(String(it), "enable") }
+
+    /** Locks or frees the white balance; returns the state the Falcon then reports. Blocking. */
+    fun lockWhiteBalance(on: Boolean): Boolean? {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        val answer = l.request("WBLR", "WBLA", "{\"enable\":$on}".toByteArray(), 6000) ?: throw IllegalStateException("the Falcon did not answer")
+        if (FalconStatus.jsonBool(String(answer), "success") == false) throw IllegalStateException("the Falcon refused")
+        return whiteBalanceLocked()
+    }
+
+    /** Format of the SD recording ([FalconStatus.CODEC_H264] / [FalconStatus.CODEC_H265]); null without an answer. Blocking. */
+    fun recordingCodec(): Int? = link?.request("CMGR", "CMGA", "{}".toByteArray(), 4000)?.let { FalconStatus.jsonInt(String(it), "mode") }
+
+    fun setRecordingCodec(mode: Int): Int? {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        if (state.record?.active == true) throw IllegalStateException("stop the recording on the Falcon first")
+        l.request("CMSR", "CMSA", "{\"mode\":$mode}".toByteArray(), 6000) ?: throw IllegalStateException("the Falcon did not answer")
+        return recordingCodec()
+    }
+
+    /**
+     * Has the Falcon format the card in it (exFAT, everything on it is erased) and returns the
+     * card as the Falcon then reports it. The Falcon answers when it is done, which takes up to
+     * a minute and a half; whether it worked is read from the card state, not from that answer.
+     * Blocking.
+     */
+    fun formatSdCard(): FalconStatus.SdCard? {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        if (state.record?.active == true || state.record?.saving == true) throw IllegalStateException("stop the recording on the Falcon first")
+        if (state.sd?.present == false) throw IllegalStateException("there is no SD card in the Falcon")
+        val answer = l.request("AGR", "AGA", byteArrayOf(1), 90_000)
+        var card: FalconStatus.SdCard? = null
+        for (i in 1..10) {   // the Falcon mounts the fresh card a moment after it answers
+            card = l.request("CSR", "CSA", byteArrayOf(1), 3000)?.let(FalconStatus::parseSdCard)
+            if (card?.ready == true) break
+            Thread.sleep(1500)
+        }
+        card?.let { c -> update { it.copy(sd = c) } }
+        if (answer == null && card?.ready != true) throw IllegalStateException("the Falcon did not answer")
+        return card
+    }
+
+    /** One zoom step in (+1) or out (-1); the new zoom arrives in [State.zoom]. */
+    fun zoomStep(direction: Int) { link?.publish("DBR", FalconStatus.zoomStep(direction)); link?.publish("DCR", byteArrayOf(1)) }
+    /** Jump to 1x, 2x or 3x. */
+    fun zoomTo(times: Int) { link?.publish("DBR", FalconStatus.zoomTo(times)); link?.publish("DCR", byteArrayOf(1)) }
+    fun askZoom() { link?.publish("DCR", byteArrayOf(1)) }
+
+    /**
+     * Recording command; the result arrives as AMR (see [State.record]). A start first asks the
+     * Falcon to keep to the pitch boundary. Without a boundary the Falcon refuses that
+     * ([FalconStatus.NO_BOUNDARY]); the start is then sent again without it, see [onRecordEvent].
+     */
+    fun record(cmd: FalconStatus.RecordCmd) {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        val start = cmd == FalconStatus.RecordCmd.START
+        if (start) update { it.copy(record = it.record?.copy(errorCode = 0)) }
+        boundaryStartAt = if (start) System.currentTimeMillis() else 0L
+        l.publish("ALR", FalconStatus.recordPayload(cmd, useFieldBoundary = start))
+        l.publish("AKR", byteArrayOf(1))
+    }
+
+    private fun onRecordEvent(r: FalconStatus.Record) {
+        val asked = boundaryStartAt
+        if (r.errorCode != 0 || r.active) boundaryStartAt = 0L   // this is the answer to the start
+        if (r.errorCode == FalconStatus.NO_BOUNDARY && asked != 0L && System.currentTimeMillis() - asked < BOUNDARY_ANSWER_MS) {
+            // Not from this thread: it is the MQTT client's own and must not wait for a publish.
+            Thread({
+                runCatching { link?.publish("ALR", FalconStatus.recordPayload(FalconStatus.RecordCmd.START, useFieldBoundary = false)) }
+                    .onFailure { e -> update { it.copy(record = r, error = e.message ?: e.javaClass.simpleName) } }
+            }, "falcon-record-start").start()
+            return
+        }
+        update { it.copy(record = r) }
+    }
+
+    private companion object { const val BOUNDARY_ANSWER_MS = 5000L }
 }

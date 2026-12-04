@@ -48,6 +48,7 @@ class FalconActivity : AppCompatActivity(), FalconHost {
     private lateinit var stateLine: TextView
     private lateinit var connectBtn: Button
     private val tabButtons = LinkedHashMap<String, Button>()
+    private val panels = LinkedHashMap<String, View>()
 
     private lateinit var live: FalconLiveTab
     private lateinit var recordings: FalconRecordingsTab
@@ -144,6 +145,7 @@ class FalconActivity : AppCompatActivity(), FalconHost {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_PERMISSIONS) restartControl()
+        if (requestCode == FalconLiveTab.REQ_MIC) live.onMicPermission()
     }
 
     // ---------------------------------------------------------------- layout
@@ -180,15 +182,19 @@ class FalconActivity : AppCompatActivity(), FalconHost {
         tabs = linkedMapOf("Live" to live, "Recordings" to recordings, "Pitch" to pitch, "Setup" to setup)
 
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(6), 0, ui.dp(2)) }
-        val content = ui.column().apply { setPadding(0, 0, 0, ui.dp(24)) }  // the tab panels, one visible at a time
+        // The tab panels, one visible at a time. A tab scrolls as a whole unless it handles that
+        // itself (Live keeps the preview in place and scrolls only its controls).
+        val content = android.widget.FrameLayout(this)
         tabs.forEach { (name, tab) ->
             val b = ui.button(name) { showTab(name) }
             tabButtons[name] = b
             tabRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            content.addView(tab.view)
+            val panel: View = if (tab.scrollsItself) tab.view else ScrollView(this).apply { addView(tab.view); tab.view.setPadding(0, 0, 0, ui.dp(24)) }
+            panels[name] = panel
+            content.addView(panel, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         root.addView(tabRow)
-        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -201,7 +207,7 @@ class FalconActivity : AppCompatActivity(), FalconHost {
         val tab = tabs[name] ?: return
         val previous = tabs[currentTab]
         currentTab = name
-        tabs.forEach { (n, t) -> t.view.visibility = if (n == name) View.VISIBLE else View.GONE }
+        panels.forEach { (n, p) -> p.visibility = if (n == name) View.VISIBLE else View.GONE }
         tabButtons.forEach { (n, b) -> b.alpha = if (n == name) 1f else 0.55f; b.setTypeface(null, if (n == name) Typeface.BOLD else Typeface.NORMAL) }
         prefs.edit().putString("falconTab", name).apply()
         if (previous != null && previous !== tab) previous.onHidden()
@@ -252,8 +258,8 @@ class FalconActivity : AppCompatActivity(), FalconHost {
         val rec = s?.record
         stateLine.text = if (!connected) (s?.error?.let { "Last error: $it" } ?: "") else listOfNotNull(
             s?.modes?.let { "Mode: ${FalconStatus.modeLabel(it.current)}" },
-            when (s?.sdPresent) { true -> "SD card OK"; false -> "no SD card"; null -> null },
-            rec?.let { it.state.label + (FalconStatus.recordError(it.errorCode)?.let { e -> " ($e)" } ?: "") },
+            s?.sd?.text(),
+            rec?.text(),
             when { live.sending -> "sending live"; live.pulling -> "preview on"; s?.streaming == true -> "streaming to another app"; else -> null },
         ).joinToString(" · ")
 

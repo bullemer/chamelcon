@@ -227,7 +227,7 @@ data class RemoteConfig(val mode: CamMode, val width: Int, val height: Int, val 
             RemoteConfig(
                 mode = CamMode.byKey(o.getString("mode")),
                 width = o.getInt("width"), height = o.getInt("height"),
-                kbps = o.getInt("kbps"), fps = o.optInt("fps", VideoQuality.FPS),
+                kbps = o.getInt("kbps"), fps = o.optInt("fps", Picture.DEFAULT_FPS),
                 latencyMs = o.getInt("latency_ms"),
             ).takeIf { it.width > 0 && it.height > 0 && it.kbps > 0 }
         } catch (e: Exception) {

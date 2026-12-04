@@ -26,14 +26,14 @@ object Destination {
         URL("url", "Other (RTMP/SRT URL)", null,
             "Full address incl. key, e.g. rtmp://server/app/key or srt://host:port?streamid=…"),
         RECORD("record", "Record only (no live stream)", null,
-            "Nothing is sent live. The picture is recorded in pieces and uploaded to your bucket (settings: Cloud …).");
+            "Nothing is sent live. The picture is recorded to the phone, to your cloud bucket or both, as ticked under \"Also record to …\"; with nothing ticked it goes to the phone (to the bucket if one is set up).");
 
         companion object {
             fun of(key: String?) = entries.firstOrNull { it.key == key } ?: YOUTUBE
         }
     }
 
-    /** "Target" of [Platform.RECORD]: no live stream, cloud recording only. */
+    /** "Target" of [Platform.RECORD]: no live stream, the picture is only recorded. */
     const val RECORD_ONLY = "record://cloud"
 
     private val urlPattern = Regex("^(rtmps?|rtsps?|srt|udp)://.+", RegexOption.IGNORE_CASE)

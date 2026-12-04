@@ -26,15 +26,16 @@ import androidx.core.app.ActivityCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.core.content.ContextCompat
 import com.pedro.common.ConnectChecker
+import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.encoder.input.video.CameraHelper
 import com.pedro.library.generic.GenericStream
 
 class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, SurfaceHolder.Callback {
 
-    // Tracking parameters as sent by the XbotGo app (setCaptureParameters(maxSpan, 0, maxYaw, 0)).
-    private val maxSpan = 1000   // "speed / acceleration"
-    private val maxYaw = 122     // pan range in degrees
+    // How fast and how far the gimbal turns while tracking (see Tuning); set with two sliders.
+    private var gimbalSpeed = Tuning.CHAMELEON_SPEED_DEFAULT
+    private var gimbalRange = Tuning.CHAMELEON_RANGE_DEFAULT
 
     companion object {
         /** CamMode key chosen on the start screen. */
@@ -54,9 +55,11 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private lateinit var preview: SurfaceView
     private lateinit var destination: DestinationPicker
     private lateinit var cloudRecord: android.widget.CheckBox
+    private lateinit var phoneRecord: android.widget.CheckBox
     private lateinit var cloudSummary: TextView
-    private val cloudController = de.xbg.chamelcon.cloud.CloudRecordController()
-    private var cloudRecording: de.xbg.chamelcon.cloud.CloudRecording? = null
+    private val recordController = de.xbg.chamelcon.cloud.RecordingController()
+    /** What is recorded beside the stream (or alone): to the phone, for the cloud, or both. */
+    private var recording: de.xbg.chamelcon.cloud.Recording? = null
     private lateinit var protocol: RadioGroup
     private lateinit var srtBox: LinearLayout
     private lateinit var urlBox: LinearLayout
@@ -66,6 +69,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private lateinit var srtPassphrase: EditText
     private lateinit var srtPassword: EditText
     private lateinit var btnStream: Button
+    private lateinit var btnMute: Button
+    private lateinit var microphone: Spinner
+    /** Sound off: the stream and the recording carry silence. Never saved: a new start has sound. */
+    private var muted = false
+    private var mics: List<Mics.Mic> = emptyList()
+    private var micCallback: android.media.AudioDeviceCallback? = null
     private lateinit var btnGimbal: Button
     private lateinit var btnTrack: Button
     private lateinit var mode: Spinner
@@ -85,7 +94,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     // The user's Start/Stop decides; connection problems never end the stream on their own.
     private var wantStream = false
-    /** "Record only": the cloud recording runs without a live stream. */
+    /** "Record only": the recording runs without a live stream. */
     private var recordOnly = false
     private var currentTarget = ""
     private var attempts = 0
@@ -123,6 +132,17 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var quality = VideoQuality.byId(null)
     private var hevc = false
+    // Picture settings of the phone's camera (see Picture): frame rate, brightness, locks.
+    private var fps = Picture.DEFAULT_FPS
+    private var fpsChoices = listOf(Picture.DEFAULT_FPS)
+    private var exposureIndex = 0
+    private var exposureMin = 0
+    private var exposureStepEv = 0f
+    private lateinit var fpsSpinner: Spinner
+    private lateinit var exposureLabel: TextView
+    private lateinit var exposureBar: android.widget.SeekBar
+    private lateinit var exposureLock: android.widget.CheckBox
+    private lateinit var wbLock: android.widget.CheckBox
     private var role = CamMode.GIMBAL
     private val fixedMode get() = role == CamMode.FIXED
     private lateinit var aimLabel: TextView
@@ -197,7 +217,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             prefs.edit().putBoolean("autoZoom", on).apply()
             applyCameraMode()
         }
+        setupTuning()
         setupModeAndQuality()
+        setupSound()
         setupPinchZoom()
 
         setupDestination()
@@ -311,6 +333,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         camMode.check(radioOf(role))
         quality = VideoQuality.byId(prefs.getString("quality_${role.key}", prefs.getString("quality", null)), role.defaultQuality)
         hevc = prefs.getBoolean("hevc", false)
+        setupPicture()
         codec.check(if (hevc) R.id.codecH265 else R.id.codecH264)
         camMode.setOnCheckedChangeListener { _, id -> changeMode(modeOf(id)) }
         codec.setOnCheckedChangeListener { _, id -> changeCodec(id == R.id.codecH265) }
@@ -326,7 +349,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             (stream?.videoSource as? Camera2Source)?.let { cam ->
                 cam.switchCamera()
                 zoom.reset()
-                preview.postDelayed({ applyStabilization() }, 600)
+                // The other camera has its own brightness range; the locks start open on it.
+                preview.postDelayed({ exposureLock.isChecked = false; wbLock.isChecked = false; refreshExposureRange(); applyStabilization() }, 600)
             }
         }
         stabilize.isChecked = prefs.getBoolean("stabilize", true)
@@ -338,7 +362,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
 
     private fun refreshResolutionLabels() {
-        resolution.adapter = ArrayAdapter(this, R.layout.spinner_item, VideoQuality.all.map { it.label(hevc) }).also {
+        resolution.adapter = ArrayAdapter(this, R.layout.spinner_item, VideoQuality.all.map { it.label(hevc, fps) }).also {
             it.setDropDownViewResource(R.layout.spinner_dropdown_item)
         }
         resolution.setSelection(VideoQuality.all.indexOf(quality))
@@ -347,7 +371,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     private fun changeMode(m: CamMode) {
         if (m == role) return
         // wantStream / isRecording: between connection attempts the stream is "not streaming"
-        // while a cloud recording keeps the encoders running.
+        // while a recording keeps the encoders running.
         if (stream?.isStreaming == true || stream?.isRecording == true || wantStream) {
             toast("Stop the stream to change the camera mode")
             camMode.check(radioOf(role))
@@ -368,7 +392,11 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         // Reporter may have switched to the selfie camera: other modes always use the back camera.
         val cam = stream?.videoSource as? Camera2Source
         if (m != CamMode.REPORTER && cam != null && cam.getCameraFacing() == CameraHelper.Facing.FRONT) cam.switchCamera()
-        if (q != quality) reconfigureVideo(q, hevc) else applyCameraMode()
+        // Frame rate and brightness are kept per mode too.
+        val f = prefs.getInt("fps_${m.key}", Picture.DEFAULT_FPS)
+        exposureIndex = prefs.getInt("exposure_${m.key}", 0)
+        refreshExposureRange()
+        if (q != quality || f != fps) reconfigureVideo(q, hevc, f) else applyCameraMode()
         refreshLink()
     }
 
@@ -409,6 +437,124 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         } catch (e: Exception) {
             android.util.Log.w("Chamelcon", "stabilisation", e)
         }
+        applyPicture()
+    }
+
+    // ---------------------------------------------------------------- picture: frame rate, brightness, locks
+
+    /** The camera in use (the back camera before one is open). */
+    private fun cameraInfo(): android.hardware.camera2.CameraCharacteristics? = runCatching {
+        val cm = getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+        val open = (stream?.videoSource as? Camera2Source)?.takeIf { it.isRunning() }?.let { runCatching { it.getCurrentCameraId() }.getOrNull() }
+        val id = open ?: cm.cameraIdList.firstOrNull {
+            cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+        } ?: cm.cameraIdList.firstOrNull()
+        id?.let(cm::getCameraCharacteristics)
+    }.getOrNull()
+
+    /** Frame rates the camera holds steadily at resolution [q]. */
+    private fun fpsChoicesFor(q: VideoQuality): List<Int> {
+        val c = cameraInfo() ?: return listOf(Picture.DEFAULT_FPS)
+        val ranges = c.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?.map { it.lower to it.upper }.orEmpty()
+        val frameNs = runCatching {
+            c.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputMinFrameDuration(android.graphics.SurfaceTexture::class.java, android.util.Size(q.width, q.height))
+        }.getOrNull() ?: 0L
+        val maxAtSize = if (frameNs > 0) Math.round(1e9 / frameNs).toInt() else Picture.DEFAULT_FPS
+        return Picture.fpsChoices(ranges, maxAtSize)
+    }
+
+    private fun setupPicture() {
+        val parent = resolution.parent as LinearLayout
+        var at = parent.indexOfChild(resolution) + 1
+        fun caption(t: String) = TextView(this).apply { text = t; textSize = 12f; setTextColor(android.graphics.Color.parseColor("#BBBBBB")) }
+        fun box(t: String) = android.widget.CheckBox(this).apply { text = t; setTextColor(android.graphics.Color.WHITE); textSize = 13f }
+        fpsSpinner = Spinner(this).apply { backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE) }
+        exposureLabel = TextView(this).apply { textSize = 13f; setTextColor(android.graphics.Color.WHITE) }
+        exposureBar = android.widget.SeekBar(this)
+        exposureLock = box("Lock exposure")
+        wbLock = box("Lock white balance")
+        parent.addView(caption("Frames per second"), at++)
+        parent.addView(fpsSpinner, at++)
+        parent.addView(exposureLabel, at++)
+        parent.addView(exposureBar, at++)
+        parent.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(exposureLock, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(wbLock, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, at)
+
+        fps = prefs.getInt("fps_${role.key}", Picture.DEFAULT_FPS)
+        refreshFpsChoices()
+        fpsSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val f = fpsChoices.getOrNull(pos) ?: return
+                if (f != fps && !reconfigureVideo(quality, hevc, f)) fpsSpinner.setSelection(fpsChoices.indexOf(fps).coerceAtLeast(0))
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        exposureIndex = prefs.getInt("exposure_${role.key}", 0)
+        refreshExposureRange()
+        exposureBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: android.widget.SeekBar, position: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                exposureIndex = position + exposureMin
+                prefs.edit().putInt("exposure_${role.key}", exposureIndex).apply()
+                showExposure()
+                applyPicture()
+            }
+            override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+        })
+        // The locks are never saved: after a restart the camera sets itself to the light again.
+        exposureLock.setOnClickListener { applyPicture() }
+        wbLock.setOnClickListener { applyPicture() }
+    }
+
+    /** The frame rates for the current resolution and camera; the chosen one falls back to 30 when it is gone. */
+    private fun refreshFpsChoices() {
+        fpsChoices = fpsChoicesFor(quality)
+        fps = Picture.fps(fps, fpsChoices)
+        fpsSpinner.adapter = ArrayAdapter(this, R.layout.spinner_item, fpsChoices.map { if (it == Picture.DEFAULT_FPS) "$it" else "$it  (smoother, needs more data)" }).also {
+            it.setDropDownViewResource(R.layout.spinner_dropdown_item)
+        }
+        fpsSpinner.setSelection(fpsChoices.indexOf(fps).coerceAtLeast(0))
+    }
+
+    private fun refreshExposureRange() {
+        val c = cameraInfo()
+        val range = c?.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        exposureStepEv = c?.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 0f
+        val min = range?.lower ?: 0; val max = range?.upper ?: 0
+        exposureMin = min
+        exposureIndex = Picture.exposure(exposureIndex, min, max)
+        exposureBar.max = (max - min).coerceAtLeast(0)
+        exposureBar.progress = exposureIndex - min
+        exposureBar.isEnabled = max > min
+        showExposure()
+    }
+
+    private fun showExposure() {
+        exposureLabel.text = if (exposureBar.isEnabled) "Brightness: ${Picture.evText(exposureIndex, exposureStepEv)}" else "Brightness: this camera has no setting"
+    }
+
+    /** Sends brightness and the two locks to the running camera (again after every camera start). */
+    private fun applyPicture() {
+        if (!::exposureLock.isInitialized) return
+        val cam = stream?.videoSource as? Camera2Source ?: return
+        if (!cam.isRunning()) return
+        try {
+            if (exposureBar.isEnabled) cam.setExposure(exposureIndex)
+            if (exposureLock.isChecked) {
+                if (!cam.enableExposureLock()) { exposureLock.isChecked = false; toast("This camera cannot lock the exposure") }
+            } else cam.disableExposureLock()
+            if (wbLock.isChecked) {
+                if (!cam.enableWhiteBalanceLock()) { wbLock.isChecked = false; toast("This camera cannot lock the white balance") }
+            } else cam.disableWhiteBalanceLock()
+        } catch (e: Exception) {
+            android.util.Log.w("Chamelcon", "picture settings", e)
+        }
     }
 
     private fun changeCodec(h265: Boolean) {
@@ -416,18 +562,21 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         if (!reconfigureVideo(quality, h265)) codec.check(if (hevc) R.id.codecH265 else R.id.codecH264)
     }
 
-    /** New resolution and/or codec; only while not streaming. Returns false if refused/failed. */
-    private fun reconfigureVideo(q: VideoQuality, h265: Boolean): Boolean {
+    /** New resolution, codec and/or frame rate; only while not streaming. Returns false if refused/failed. */
+    private fun reconfigureVideo(q: VideoQuality, h265: Boolean, wantFps: Int = fps): Boolean {
         val s = stream
         if (s != null && (s.isStreaming || s.isRecording || wantStream)) {
-            toast("Stop the stream to change resolution or codec")
+            toast("Stop the stream to change resolution, codec or frame rate")
             resolution.setSelection(VideoQuality.all.indexOf(quality))
             return false
         }
         val oldQ = quality
         val oldHevc = hevc
+        val oldFps = fps
         quality = q
         hevc = h265
+        // A frame rate the camera does not hold at the new resolution goes back to 30.
+        fps = Picture.fps(wantFps, fpsChoicesFor(q))
         var ok = true
         if (s != null) {
             val wasPreview = s.isOnPreview
@@ -437,24 +586,26 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
                 toast("${q.height}p ${if (h265) "H.265" else "H.264"} is not supported by this phone")
                 quality = oldQ
                 hevc = oldHevc
+                fps = oldFps
                 prepareVideo(s)
             }
             if (wasPreview && preview.holder.surface.isValid) startPreview()
         }
-        prefs.edit().putString("quality_${role.key}", quality.id).putBoolean("hevc", hevc).apply()
-        if (hevc != oldHevc || !ok) refreshResolutionLabels() else resolution.setSelection(VideoQuality.all.indexOf(quality))
+        prefs.edit().putString("quality_${role.key}", quality.id).putBoolean("hevc", hevc).putInt("fps_${role.key}", fps).apply()
+        refreshFpsChoices()
+        if (hevc != oldHevc || fps != oldFps || !ok) refreshResolutionLabels() else resolution.setSelection(VideoQuality.all.indexOf(quality))
         applyCameraMode()
         return ok
     }
 
     /** Dashboard bitrate (scaled for H.265 like the built-in table) or the resolution's default. */
     private fun videoBitrate(q: VideoQuality = quality, kbps: Int? = remoteKbps): Int =
-        kbps?.let { k -> if (hevc) (k * 1000L * q.h265 / q.h264).toInt() else k * 1000 } ?: q.bitrate(hevc)
+        kbps?.let { k -> if (hevc) (k * 1000L * q.h265 / q.h264).toInt() else k * 1000 } ?: q.bitrate(hevc, fps)
 
     private fun prepareVideo(s: GenericStream): Boolean = try {
         s.setVideoCodec(if (hevc) com.pedro.common.VideoCodec.H265 else com.pedro.common.VideoCodec.H264)
         s.prepareVideo(width = quality.width, height = quality.height, bitrate = videoBitrate(),
-            fps = VideoQuality.FPS, iFrameInterval = 1, rotation = CameraHelper.getCameraOrientation(this))
+            fps = fps, iFrameInterval = 1, rotation = CameraHelper.getCameraOrientation(this))
     } catch (e: IllegalArgumentException) {
         android.util.Log.w("Chamelcon", "prepareVideo ${quality.id} failed", e)
         false
@@ -502,6 +653,58 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         }
         if (!ok) toast("Video/audio encoder setup failed")
         stream = s
+        applySound()
+    }
+
+    // ---------------------------------------------------------------- sound
+
+    private fun setupSound() {
+        btnMute = findViewById(R.id.btnMute)
+        microphone = findViewById(R.id.microphone)
+        btnMute.setOnClickListener {
+            muted = !muted
+            applySound()
+            toast(if (muted) "Sound off: viewers and the recording get silence" else "Sound on")
+        }
+        microphone.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val key = mics.getOrNull(pos)?.key ?: return
+                // Only a choice by hand is saved: the list also falls back to "Automatic" by
+                // itself while the saved microphone is unplugged, and that must not erase it.
+                if (key == Mics.choose(prefs.getString("mic", Mics.DEFAULT), mics)) return
+                prefs.edit().putString("mic", key).apply()
+                applySound()
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        refreshMics()
+        // A microphone plugged in or pulled out in the middle of a stream.
+        micCallback = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) { refreshMics(); applySound() }
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) { refreshMics(); applySound() }
+        }.also { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).registerAudioDeviceCallback(it, null) }
+    }
+
+    private fun refreshMics() {
+        mics = Mics.available(this)
+        microphone.adapter = ArrayAdapter(this, R.layout.spinner_item, mics.map { it.label }).also {
+            it.setDropDownViewResource(R.layout.spinner_dropdown_item)
+        }
+        val chosen = Mics.choose(prefs.getString("mic", Mics.DEFAULT), mics)
+        microphone.setSelection(mics.indexOfFirst { it.key == chosen }.coerceAtLeast(0))
+    }
+
+    /** Puts the mute state and the chosen microphone onto the running audio input, and shows them. */
+    private fun applySound() {
+        (stream?.audioSource as? MicrophoneSource)?.let { mic ->
+            if (muted) mic.mute() else mic.unMute()
+            val chosen = Mics.choose(prefs.getString("mic", Mics.DEFAULT), mics)
+            // null = Android's own choice again
+            runCatching { mic.setPreferredDevice(Mics.device(this, chosen)) }
+        }
+        btnMute.text = if (muted) "Sound is OFF" else "Mute sound"
+        btnMute.backgroundTintList = if (muted) android.content.res.ColorStateList.valueOf(0xFFC62828.toInt()) else null
+        liveBadge.text = if (muted) "● SENDING · NO SOUND" else "● SENDING"
     }
 
     private fun startPreview() {
@@ -562,6 +765,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         try {
             s.changeVideoSource(Camera2Source(this))
             zoom.reset()
+            preview.postDelayed({ applyStabilization() }, 600)   // stabilisation, brightness and locks again
         } catch (e: IllegalArgumentException) {
             android.util.Log.w("Chamelcon", "camera recovery failed", e)
         }
@@ -596,7 +800,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         setStreamUi(true, "Stream: connecting to ${Destination.display(target)}…")
         // Keeps camera, microphone and network alive in the background and with the screen off.
         StreamService.show(this, "Connecting to ${shortTarget()}…")
-        startCloudRecording(s)
+        startRecording(s, recordOnly = false)
         refreshLink()
     }
 
@@ -610,7 +814,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         wantStream = false
         retryHandler.removeCallbacksAndMessages(null)
         stream?.let { if (it.isStreaming) { it.stopStream(); stoppedAt = android.os.SystemClock.elapsedRealtime() } }
-        stopCloudRecording()
+        stopRecording()
         StreamService.stop(this)
         setStreamUi(false, text)
     }
@@ -665,7 +869,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         retryHandler.postDelayed(watchdog, CONNECT_TIMEOUT_MS)
     }
 
-    // ---------------------------------------------------------------- destination + cloud recording
+    // ---------------------------------------------------------------- destination + recording
 
     /** YouTube / Facebook / Twitch / URL picker in place of the plain URL field. */
     private fun setupDestination() {
@@ -683,6 +887,15 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
                 refreshCloudSummary()
             }
         }
+        phoneRecord = android.widget.CheckBox(this).apply {
+            text = "Also record to the phone"; setTextColor(android.graphics.Color.WHITE); textSize = 13f
+            isChecked = de.xbg.chamelcon.cloud.PhoneRecording.wanted(this@MainActivity)
+            setOnClickListener {
+                de.xbg.chamelcon.cloud.PhoneRecording.setWanted(this@MainActivity, isChecked)
+                if (recording != null) toast("Applies to the next recording")
+                refreshCloudSummary()
+            }
+        }
         cloudSummary = ui.note("")
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -690,8 +903,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             addView(ui.button("Cloud …") { de.xbg.chamelcon.cloud.CloudActivity.open(this@MainActivity) })
         }
         val at = parent.indexOfChild(urlBox) + 1
-        parent.addView(row, at)
-        parent.addView(cloudSummary, at + 1)
+        parent.addView(phoneRecord, at)
+        parent.addView(row, at + 1)
+        parent.addView(cloudSummary, at + 2)
         refreshCloudSummary()
     }
 
@@ -700,7 +914,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         val c = de.xbg.chamelcon.cloud.CloudConfig.load(this)
         if (cloudRecord.isChecked != c.enabled) cloudRecord.isChecked = c.enabled
         val uploads = de.xbg.chamelcon.cloud.CloudUploads.statusLine(this)
-        cloudSummary.text = (cloudRecording?.let { "Recording: ${it.summary}" } ?: de.xbg.chamelcon.cloud.CloudActivity.summary(this)) +
+        cloudSummary.text = (recording?.let { "Recording: ${it.summary}" } ?: listOfNotNull(
+            de.xbg.chamelcon.cloud.PhoneRecording.summary(this).takeIf { phoneRecord.isChecked },
+            de.xbg.chamelcon.cloud.CloudActivity.summary(this)).joinToString("\n")) +
             (uploads?.let { "\n$it" } ?: "")
         cloudSummary.setTextColor(android.graphics.Color.parseColor(if (uploads?.startsWith("⚠") == true) "#FFB74D" else "#9E9E9E"))
     }
@@ -711,55 +927,52 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
     }
     private val cloudHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-    /** Record only: the camera is recorded in pieces for the cloud, nothing is sent live. */
+    /** Record only: the camera is recorded to the phone, for the cloud or both; nothing is sent live. */
     private fun startRecordOnly(s: GenericStream) {
-        if (!de.xbg.chamelcon.cloud.CloudRecording.possible(this)) {
-            toast("Set up the cloud storage first")
-            de.xbg.chamelcon.cloud.CloudActivity.open(this)
-            return
-        }
         saveSrtFields()
         startPreview()
-        startCloudRecording(s, force = true)
-        if (cloudRecording == null) return  // could not start; a toast said why
+        startRecording(s, recordOnly = true)
+        val r = recording ?: return  // could not start; a toast said why
         recordOnly = true
         resolution.isEnabled = false
-        setStreamUi(true, "Recording only (no live stream)")
-        StreamService.show(this, "Recording to the cloud")
+        setStreamUi(true, "Recording to ${r.targets.label()} (no live stream)")
+        StreamService.show(this, "Recording to ${r.targets.label()}")
     }
 
     private fun stopRecordOnly() {
         recordOnly = false
-        stopCloudRecording()
+        stopRecording()
         StreamService.stop(this)
         setStreamUi(false, "Stream: off")
     }
 
-    /** Records the stream's encoded frames in pieces for the cloud (no second encoder). */
-    private fun startCloudRecording(s: GenericStream, force: Boolean = false) {
-        if (cloudRecording != null) return
-        if (!force && !de.xbg.chamelcon.cloud.CloudRecording.wanted(this)) return
+    /** Records the stream's encoded frames (no second encoder) where the switches say. */
+    private fun startRecording(s: GenericStream, recordOnly: Boolean) {
+        if (recording != null) return
+        val targets = de.xbg.chamelcon.cloud.Recording.targets(this, recordOnly)
+        if (!targets.any) return
         try {
-            val r = de.xbg.chamelcon.cloud.CloudRecording(this, role.key, expectAudio = true) { msg -> runOnUiThread { toast(msg); refreshCloudSummary() } }
-            if (!s.isRecording) s.setRecordController(cloudController)
-            cloudController.recording = r
-            s.startRecord(r.dir.path, null, object : com.pedro.library.base.recording.RecordController.Listener {
+            val r = de.xbg.chamelcon.cloud.Recording(this, role.key, expectAudio = true, targets) { msg -> runOnUiThread { toast(msg); refreshCloudSummary() } }
+            if (!s.isRecording) s.setRecordController(recordController)
+            recordController.recording = r
+            s.startRecord(r.name, null, object : com.pedro.library.base.recording.RecordController.Listener {
                 override fun onStatusChange(status: com.pedro.library.base.recording.RecordController.Status) {}
             })
-            cloudRecording = r
+            recording = r
         } catch (e: Exception) {
-            android.util.Log.w("Chamelcon", "cloud recording", e)
-            cloudController.recording?.stop(); cloudController.recording = null
-            toast("Cloud recording could not start: ${e.message}")
+            android.util.Log.w("Chamelcon", "recording", e)
+            recordController.recording?.stop(); recordController.recording = null
+            toast("The recording could not start: ${e.message}")
         }
         refreshCloudSummary()
     }
 
-    private fun stopCloudRecording() {
-        val r = cloudRecording ?: return
-        cloudRecording = null
+    private fun stopRecording() {
+        val r = recording ?: return
+        recording = null
         stream?.let { if (it.isRecording) it.stopRecord() }
         r.stop()  // no-op when stopRecord() already did it
+        if (r.targets.phone) toast("Recording saved on the phone: ${de.xbg.chamelcon.cloud.PhoneRecording.place(this)}")
         refreshCloudSummary()
     }
 
@@ -888,6 +1101,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             toast("${p.label} takes up to ${p.maxHeight}p: choose ${p.maxHeight}p or less under Resolution")
             return null
         }
+        Destination.platformOf(target)?.takeIf { it.maxBitrate in 1 until videoBitrate() }?.let { p ->
+            toast("${p.label} takes up to %.0f Mbit/s: choose 30 frames per second or a lower resolution".format(p.maxBitrate / 1e6))
+            return null
+        }
         if (hevc && !target.startsWith("srt://", ignoreCase = true)) {
             toast("${destination.selected.label} needs H.264: switch the codec from H.265 to H.264")
             return null
@@ -973,7 +1190,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             toast("Dashboard asks for ${c.width}×${c.height}: not offered by this app")
             return
         }
-        if (c.fps != VideoQuality.FPS) android.util.Log.i("Chamelcon", "dashboard fps ${c.fps} ignored (app streams ${VideoQuality.FPS})")
+        if (c.fps != fps) android.util.Log.i("Chamelcon", "dashboard fps ${c.fps} ignored (the frame rate is set in the app: $fps)")
         val latencyChange = useSrt && (srtLatency.text.toString().toIntOrNull() ?: -1) != c.latencyMs
         val restart = c.mode != role || q != quality || latencyChange
         val s = stream
@@ -1123,6 +1340,42 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         }
     }
 
+    /** Sliders for the gimbal's rotation range and turning speed, under the auto zoom switch. */
+    private fun setupTuning() {
+        gimbalRange = Tuning.range(prefs.getInt("gimbalRange", Tuning.CHAMELEON_RANGE_DEFAULT))
+        gimbalSpeed = Tuning.speed(prefs.getInt("gimbalSpeed", Tuning.CHAMELEON_SPEED_DEFAULT))
+        val ui = de.xbg.chamelcon.falcon.FalconUi(this)
+        var at = gimbalBox.indexOfChild(autoZoomSwitch) + 1
+        fun slider(limits: IntRange, step: Int, value: Int, text: (Int) -> String, changed: (Int) -> Unit) {
+            val label = TextView(this).apply { textSize = 13f; setTextColor(android.graphics.Color.WHITE); this.text = text(value) }
+            val bar = android.widget.SeekBar(this).apply {
+                max = Tuning.steps(limits, step)
+                progress = Tuning.toStep(value, limits, step)
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(b: android.widget.SeekBar, position: Int, fromUser: Boolean) {
+                        if (fromUser) label.text = text(Tuning.fromStep(position, limits, step))
+                    }
+                    override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+                    override fun onStopTrackingTouch(b: android.widget.SeekBar) = changed(Tuning.fromStep(b.progress, limits, step))
+                })
+            }
+            gimbalBox.addView(label, at++)
+            gimbalBox.addView(bar, at++)
+        }
+        slider(Tuning.CHAMELEON_RANGE, Tuning.RANGE_STEP, gimbalRange, { "Rotation range: ${Tuning.rangeText(it)}" }) {
+            gimbalRange = it; prefs.edit().putInt("gimbalRange", it).apply(); sendTuning()
+        }
+        slider(Tuning.CHAMELEON_SPEED, Tuning.SPEED_STEP, gimbalSpeed, { "Turning speed: ${Tuning.speedText(it)}" }) {
+            gimbalSpeed = it; prefs.edit().putInt("gimbalSpeed", it).apply(); sendTuning()
+        }
+        gimbalBox.addView(ui.note("How far the gimbal turns to the sides and how quickly it follows. A smaller range keeps the camera on the pitch; a lower speed gives a calmer picture."), at)
+    }
+
+    /** New values go to the gimbal at once when it is connected, otherwise with the next tracking start. */
+    private fun sendTuning() {
+        if (gimbal.isReady) gimbal.send(Protocol.sdkConfig(gimbalSpeed, gimbalRange))
+    }
+
     private fun toggleTracking() {
         if (!gimbal.isReady) return
         if (tracking) {
@@ -1134,7 +1387,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
 
     private fun startTrackingSequence() {
         gimbal.send(Protocol.modelType(selectedMode.id))
-        gimbal.send(Protocol.sdkConfig(maxSpan, maxYaw))
+        gimbal.send(Protocol.sdkConfig(gimbalSpeed, gimbalRange))
         gimbal.send(Protocol.tracking(true))
     }
 
@@ -1346,12 +1599,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
         StreamService.stop(this)
         link?.stop()
         netCallback?.let { (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(it) }
+        micCallback?.let { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).unregisterAudioDeviceCallback(it) }
         zoom.release()
         gimbal.disconnect()
         stream?.let {
             if (it.isStreaming) it.stopStream()
             recordOnly = false
-            stopCloudRecording()
+            stopRecording()
             if (it.isOnPreview) it.stopPreview()
             it.release()
         }

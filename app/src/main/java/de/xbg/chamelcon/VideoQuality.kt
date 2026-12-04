@@ -3,15 +3,15 @@ package de.xbg.chamelcon
 /**
  * Resolution sent to the server. H.264 bitrates follow the broadcast-control recommendations
  * (match camera 1080p 6 Mbit/s, reporter 720p 3 Mbit/s); H.265 needs ~40 % less for a similar
- * picture. 30 fps, keyframe every second.
+ * picture. The bitrates are for 30 fps; at 50 or 60 fps the app sends half as much again
+ * (see Picture.bitrate). Keyframe every second.
  */
 data class VideoQuality(val id: String, val width: Int, val height: Int, val h264: Int, val h265: Int) {
-    fun bitrate(hevc: Boolean) = if (hevc) h265 else h264
+    fun bitrate(hevc: Boolean, fps: Int = Picture.DEFAULT_FPS) = Picture.bitrate(if (hevc) h265 else h264, fps)
 
-    fun label(hevc: Boolean) = "${height}p  ($width×$height · ${mbit(bitrate(hevc))} Mbit/s)"
+    fun label(hevc: Boolean, fps: Int = Picture.DEFAULT_FPS) = "${height}p  ($width×$height · ${mbit(bitrate(hevc, fps))} Mbit/s)"
 
     companion object {
-        const val FPS = 30
         val all = listOf(
             VideoQuality("480p", 854, 480, 1_000_000, 600_000),
             VideoQuality("720p", 1280, 720, 3_000_000, 1_800_000),

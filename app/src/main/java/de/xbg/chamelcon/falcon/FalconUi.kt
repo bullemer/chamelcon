@@ -82,6 +82,8 @@ interface FalconHost {
 abstract class FalconTab(protected val host: FalconHost) {
     protected val ui get() = host.ui
     abstract val view: View
+    /** True when the tab fills the screen and scrolls parts of itself (the others scroll as a whole). */
+    open val scrollsItself get() = false
     /** The tab became visible. */
     open fun onShown() {}
     open fun onHidden() {}

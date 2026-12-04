@@ -110,7 +110,7 @@ class FalconPitchTab(host: FalconHost) : FalconTab(host) {
     }
 
     private fun scan() {
-        if (host.control?.state?.record?.state == FalconStatus.RecState.RECORDING) { info.text = "Stop recording first"; return }
+        if (host.control?.state?.record?.active == true) { info.text = "Stop recording first"; return }
         val web = host.files() ?: return
         editing = true; points.clear(); skippedNearMiddle = false
         photos = emptyList(); bitmaps = emptyList()

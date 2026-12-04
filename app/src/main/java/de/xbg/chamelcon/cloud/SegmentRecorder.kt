@@ -4,26 +4,25 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.util.Log
-import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * Writes already encoded H.264/H.265 + AAC into MP4 pieces of [segmentMs] in [dir]
- * (part-001.mp4, part-002.mp4 …). A new piece starts at the first key frame after the time is
- * up, or when the video format changes (e.g. the Falcon stepped to another resolution), so
- * every piece plays on its own. A piece is written as `.part` and renamed when complete;
- * [onPiece] then gets the finished file (for the upload queue).
+ * Writes already encoded H.264/H.265 + AAC into MP4 pieces of [segmentMs] in [store]
+ * (a session folder for the cloud, the phone's video folder). A new piece starts at the first
+ * key frame after the time is up, when the piece gets too large for an MP4 file, or when the
+ * video format changes (e.g. the Falcon stepped to another resolution), so every piece plays
+ * on its own. [onPiece] is called for every finished piece (for the upload queue).
  *
  * Producers call from their own threads; writing happens on one background thread with a
  * bounded queue (if storage is too slow, frames are dropped up to the next key frame).
  */
 class SegmentRecorder(
-    private val dir: File,
+    private val store: PieceStore,
     private val segmentMs: Long,
     private val expectAudio: Boolean,
-    private val onPiece: (File) -> Unit,
+    private val onPiece: () -> Unit,
     private val onError: (String) -> Unit,
     /** After the last piece is closed (stop or error). */
     private val onFinished: () -> Unit = {},
@@ -47,7 +46,8 @@ class SegmentRecorder(
     private var audioFormat: MediaFormat? = null
     private var formatChanged = false
     private var muxer: MediaMuxer? = null
-    private var file: File? = null
+    private var piece: PieceStore.Piece? = null
+    private var pieceBytes = 0L
     private var videoTrack = -1
     private var audioTrack = -1
     private var startUs = 0L
@@ -60,16 +60,6 @@ class SegmentRecorder(
 
     fun setVideoFormat(f: MediaFormat) { offer(Cmd.VideoFormat(f)) }
     fun setAudioFormat(f: MediaFormat) { offer(Cmd.AudioFormat(f)) }
-
-    fun writeVideo(buf: ByteBuffer, info: MediaCodec.BufferInfo) {
-        if (info.size <= 0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) return
-        writeVideo(copy(buf, info), info.presentationTimeUs, info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0)
-    }
-
-    fun writeAudio(buf: ByteBuffer, info: MediaCodec.BufferInfo) {
-        if (info.size <= 0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) return
-        writeAudio(copy(buf, info), info.presentationTimeUs)
-    }
 
     fun writeVideo(data: ByteArray, ptsUs: Long, key: Boolean) {
         if (!running) return
@@ -90,12 +80,6 @@ class SegmentRecorder(
     }
 
     private fun offer(c: Cmd) { if (running) queue.offer(c, 1, TimeUnit.SECONDS) }
-
-    private fun copy(buf: ByteBuffer, info: MediaCodec.BufferInfo): ByteArray {
-        val d = buf.duplicate()
-        d.position(info.offset); d.limit(info.offset + info.size)
-        return ByteArray(info.size).also { d.get(it) }
-    }
 
     private fun loop() {
         try { loopInner() } finally { onFinished() }
@@ -126,7 +110,7 @@ class SegmentRecorder(
         if (s.video && s.key) {
             // A clock that jumped back (source restarted) also starts a new piece: frames
             // behind the piece's start could not be placed.
-            val due = muxer != null && (formatChanged || s.ptsUs - startUs >= segmentMs * 1000 || s.ptsUs < startUs)
+            val due = muxer != null && (formatChanged || s.ptsUs - startUs >= segmentMs * 1000 || s.ptsUs < startUs || pieceBytes >= MAX_PIECE_BYTES)
             if (due) close()
             if (muxer == null) open(s.ptsUs)
         }
@@ -146,7 +130,7 @@ class SegmentRecorder(
             info.set(0, s.data.size, pts, 0)
             m.writeSampleData(audioTrack, ByteBuffer.wrap(s.data), info)
         }
-        bytesWritten += s.data.size
+        bytesWritten += s.data.size; pieceBytes += s.data.size
     }
 
     /** Opens the next piece at key frame [ptsUs], once the formats are known. */
@@ -158,30 +142,31 @@ class SegmentRecorder(
             if (videoFormatAtUs == 0L) videoFormatAtUs = ptsUs
             if (ptsUs - videoFormatAtUs < 3_000_000) return
         }
-        dir.mkdirs()
-        if (dir.usableSpace < MIN_FREE_BYTES) throw IllegalStateException("Phone storage almost full: recording stopped")
+        if (store.usableSpace < MIN_FREE_BYTES) throw IllegalStateException("phone storage almost full")
+        val p = store.create(index + 1)
+        val m = p.muxer
+        try {
+            videoTrack = m.addTrack(vf)
+            audioTrack = if (af != null) m.addTrack(af) else -1
+            m.start()
+        } catch (e: Exception) {
+            runCatching { m.release() }; p.finish(false)
+            throw e
+        }
         index++
-        val f = File(dir, "part-%03d.mp4.part".format(index))
-        val m = MediaMuxer(f.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        videoTrack = m.addTrack(vf)
-        audioTrack = if (af != null) m.addTrack(af) else -1
-        m.start()
-        muxer = m; file = f
+        muxer = m; piece = p; pieceBytes = 0
         startUs = ptsUs; lastVideoUs = -1; lastAudioUs = -1
         formatChanged = false
     }
 
     private fun close() {
         val m = muxer ?: return
-        val f = file
-        muxer = null; file = null
+        val p = piece
+        muxer = null; piece = null
         // stop() writes the index; without it the file does not play.
         val complete = try { m.stop(); true } catch (e: Exception) { Log.w(TAG, "muxer stop", e); false }
         runCatching { m.release() }
-        if (f != null && complete && f.length() > 0) {
-            val done = File(f.path.removeSuffix(".part"))
-            if (f.renameTo(done)) { pieces++; onPiece(done) }
-        } else f?.delete()
+        if (p != null && p.finish(complete)) { pieces++; onPiece() }
     }
 
     private fun sameCsd(a: MediaFormat, b: MediaFormat) =
@@ -190,5 +175,7 @@ class SegmentRecorder(
     companion object {
         private const val TAG = "SegmentRecorder"
         private const val MIN_FREE_BYTES = 500L * 1024 * 1024
+        /** MP4 files written by Android stay under 4 GB; a piece is closed well before. */
+        private const val MAX_PIECE_BYTES = 3_500L * 1024 * 1024
     }
 }

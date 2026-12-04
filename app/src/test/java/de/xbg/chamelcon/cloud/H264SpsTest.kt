@@ -14,7 +14,7 @@ class H264SpsTest {
     }
 
     @Test fun aacConfig() {
-        assertEquals("1190", FalconCloudSink.audioSpecificConfig(48000, 2).joinToString("") { "%02x".format(it) })
+        assertEquals("1190", FalconRecordingSink.audioSpecificConfig(48000, 2).joinToString("") { "%02x".format(it) })
     }
 
     @Test fun garbage() { assertNull(H264Sps.size(hex("6764"))) }

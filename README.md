@@ -67,7 +67,7 @@ dashboard. The app adds the platform's server and always uses the encrypted conn
 | Facebook | Live video → Streaming software | up to 1080p and 6 Mbit/s |
 | Twitch | Creator Dashboard → Settings → Stream | up to 1080p and 6 Mbit/s |
 | Other | any `rtmp://`, `rtmps://` or `srt://` address | the phone-camera screens also take `rtsp://` |
-| Record only | no key | nothing is sent live, see [Cloud recording](#cloud-recording-all-three-ways) |
+| Record only | no key | nothing is sent live, see [Recording to the phone](#recording-to-the-phone-all-three-ways) and [Cloud recording](#cloud-recording-all-three-ways) |
 
 - The app keeps the stream within the platform's limits: for Facebook and Twitch the Falcon is
   asked for at most 6 Mbit/s whatever quality is chosen, and the phone camera refuses more than 1080p.
@@ -79,6 +79,26 @@ dashboard. The app adds the platform's server and always uses the encrypted conn
 
 Signing in to a platform instead of pasting a key is planned, not built yet.
 
+## Recording to the phone (all three ways)
+
+Tick **Also record to the phone** on the streaming screen and what is sent is also saved on
+the phone, in the same quality and without a second encoder. No account and no setup.
+
+- **Where**: the phone's gallery, album **Chamelcon** (folder `Movies/Chamelcon`), named
+  `Chamelcon_<date>_<time>_<mode>.mp4`. On Android 9 and older the files are in the app's own
+  folder `Android/data/de.xbg.chamelcon/files/Movies/Recordings`.
+- **Without going live**: choose "Record only (no live stream)" as the destination. With
+  nothing ticked it records to the phone.
+- **With a Falcon** the phone saves the Falcon's picture as it arrives. This is separate from
+  the recording on the Falcon's own SD card.
+- **Long recordings**: a new file starts every 30 minutes (`…_2.mp4`, `…_3.mp4`), so a
+  recording that is cut short by an empty battery loses the last part only. A file appears in
+  the gallery when it is complete.
+- **Storage**: recording stops by itself when less than 500 MB are free. The line under the
+  switch shows the free space. An hour at 1080p and 8 Mbit/s takes about 3.6 GB.
+- Recording runs even when the live destination is unreachable, and together with cloud
+  recording if both are ticked.
+
 ## Cloud recording (all three ways)
 
 While a live stream runs, the app can also record it and upload it to **your own bucket**.
@@ -89,7 +109,7 @@ While a live stream runs, the app can also record it and upload it to **your own
   without a second encoder. Every piece plays on its own. Recording runs even when the live
   destination is unreachable.
 - **Record only**: choose "Record only (no live stream)" as the destination to record without
-  going live.
+  going live. It records to what is ticked (phone, cloud or both).
 - **Upload**: during the stream, only on Wi-Fi, or after the stream. Uploads run in the background,
   survive an app restart and resume a piece where they stopped. An optional speed limit
   (1, 2 or 4 Mbit/s) applies while a stream runs, so the upload leaves room for the live picture.
@@ -103,11 +123,26 @@ While a live stream runs, the app can also record it and upload it to **your own
 Uploading during the stream shares the phone's upload with the live stream. On a weak
 connection choose "after the stream" or "only on Wi-Fi".
 
+## Sound: mute and microphone (all three ways)
+
+- **Mute sound** is a button next to the stream status (phone camera, Chameleon) and next to the sound choice (Falcon). While it is on, the stream and the recordings on the phone and in the cloud carry silence; the picture goes on. The button turns red and reads **Sound is OFF**, and the badge on the picture says so too. Mute is never saved: after a restart the app has sound again.
+- **Microphone** lets you take the sound from something other than the built-in microphone: a headset on the cable, a USB microphone, or the USB receiver of a wireless one (clip-on microphones for reporters). The list shows what is connected right now; a microphone plugged in during a stream appears at once, and one that is pulled out falls back to Android's own choice. Bluetooth headsets are not offered: Android only gives them to apps in telephone quality.
+- **With a Falcon** the sound normally comes from the Falcon's own microphone. Under **Live** you can choose a microphone of the phone instead, for example for commentary. The phone's sound replaces the Falcon's in the stream and in the recordings on the phone and in the cloud; it is a few tenths of a second ahead of the picture, because the Falcon's picture needs that long to arrive. The recording on the Falcon's SD card is made by the Falcon and always has its own sound.
+
 ## Features (Chameleon and phone camera)
 
 - **On-device tracking control**: connect over Bluetooth, choose a sport mode, start or stop tracking.
   Football 11v11 is the default and verified. The other modes come from the official app's
   table, and the app shows whether the firmware accepts each one.
+- **Rotation range and turning speed**: two sliders set how far the gimbal turns to the sides
+  (60° to 150°) and how quickly it follows (20 % to 100 %). A smaller range keeps the camera on
+  the pitch, a lower speed gives a calmer picture. Changes apply at once and are remembered.
+- **Picture** (phone camera and Chameleon): **Brightness** makes the picture lighter or darker
+  than the camera would choose (floodlights, bright sky); **Lock exposure** and **Lock white
+  balance** freeze what the camera has set, so brightness and colours do not shift during a
+  match. Brightness is remembered; the locks start open after every app start.
+- **Frames per second**: 30, plus 50 or 60 where the phone's camera holds that rate at the
+  chosen resolution. 50 and 60 send half as much data again.
 - **Auto zoom**: the gimbal sends zoom targets, and the app glides the phone camera to them,
   as the official app does.
 - **Manual aim**: hold-to-move pan/tilt buttons. A tilt you set during tracking is remembered
@@ -143,8 +178,21 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   **Join Falcon hotspot** connects the app to it directly (Android 10+, Android asks once). Only
   Chamelcon uses that connection; mobile data stays available for sending to the internet.
   After leaving the hotspot the app looks for the Falcon on the phone's normal Wi-Fi by itself.
-- **Live**: in-app preview; sport mode (the list comes from the Falcon); SD-card recording
-  (record, pause, resume, stop); send the picture live without re-encoding:
+- **Live**: in-app preview; sport mode (the list comes from the Falcon); rotation range (how
+  far the Falcon turns, 40° to 150°, kept by the Falcon for each sport mode; it cannot be
+  changed while the Falcon records). The Falcon has no speed setting. **Camera settings**
+  of the Falcon: follow the play on/off (off = fixed picture), auto zoom on/off, the time of
+  day in the picture on/off (the XbotGo logo has no switch in the Falcon), zoom by hand
+  (1x, 2x, 3x and steps), anti-flicker (automatic, 50 Hz, 60 Hz) and white balance lock. For
+  the SD card: quality (1080p, 2.7K, 4K, 1080p at 60 fps, as the sport mode allows) and
+  format (H.265 or H.264). The preview stays in place while the controls scroll. SD-card recording
+  (record, pause, resume, stop) with the recorded time and the free space on the card. If the
+  Falcon refuses to record, the reason is shown: no card, card must be formatted, card full
+  (under 1 GB free), battery too low, too hot, busy. A card the Falcon cannot use (red card
+  symbol on its display) can be formatted from the app: **Format SD card …** on the Live tab
+  and under Setup; this erases the card. A recording keeps to the pitch boundary
+  when one is set under **Pitch**, and starts without one otherwise. Send the picture live
+  without re-encoding:
   - to [Matchday Control Center](https://github.com/bullemer/matchday-control-center) (broadcast-control) or any MediaMTX over SRT (own
     camera slot), to YouTube, Facebook or Twitch by stream key, or any RTMP/SRT URL
   - resolution and bitrate chosen in the app (1080p 8 Mbit/s down to 360p); the Falcon encodes,
@@ -282,8 +330,20 @@ Personal project, used at real matches. Football 11v11 is the only mode tested o
 Chameleon. Falcon support is new: live preview, sending, sport modes, pitch scan and the Wi-Fi
 list are tested on a Falcon with firmware 6.2.1, and so is joining its hotspot from the app
 (Galaxy S25 Ultra: the phone leaves its normal Wi-Fi while joined; sending to the internet over
-mobile data in that state is not tested). SD-card recording and the Recordings tab are not
-tested yet.
+mobile data in that state is not tested). SD-card recording (start, pause, stop) and the
+Recordings tab (list, play, download) are tested with a 32 GB card.
+
+New in 0.21: recording to the phone, mute, the choice of microphone, rotation range and
+turning speed, picture settings of the phone camera (brightness, locks, frame rate), camera
+settings of the Falcon and formatting its SD card. Tested on a Galaxy S25 Ultra with a Falcon
+(firmware 6.2.1): every Falcon setting, zoom, formatting, SD recording, recording the Falcon's
+picture to the phone with its own sound, muted and with the phone's microphone, and the phone
+camera at 60 frames per second with brightness and locks. Not tested: the Chameleon sliders on
+a real gimbal, Android versions before 16, phone and cloud recording together.
+
+Fixed in 0.21: recording on the Falcon's SD card did not start unless a pitch boundary was set
+(the app always asked for a recording inside the boundary, and the Falcon refuses that without
+one), and the reason disappeared from the screen after a few seconds. Confirmed on the Falcon.
 
 New in 0.19: stream keys and cloud recording. Recording and upload are tested with the phone
 camera and the Falcon against a self-hosted S3 server; the platform servers are checked for

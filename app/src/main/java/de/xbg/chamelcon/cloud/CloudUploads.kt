@@ -51,11 +51,11 @@ object CloudUploads {
 
     fun root(ctx: Context) = File(ctx.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: ctx.filesDir, "Chamelcon")
 
-    /** New session folder for a recording. */
-    fun newSession(ctx: Context, mode: String): File {
-        val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + "_" + mode
-        return File(root(ctx), name).apply { mkdirs(); activeSession = this }
-    }
+    /** Name of a recording that starts now: `20261204_153000_<mode>`. */
+    fun sessionName(mode: String): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + "_" + mode
+
+    /** New session folder [name] (see [sessionName]) for a recording. */
+    fun newSession(ctx: Context, name: String): File = File(root(ctx), name).apply { mkdirs(); activeSession = this }
 
     fun finishSession(ctx: Context, dir: File) {
         if (activeSession == dir) activeSession = null
