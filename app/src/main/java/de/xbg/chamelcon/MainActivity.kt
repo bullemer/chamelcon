@@ -1020,10 +1020,10 @@ class MainActivity : AppCompatActivity(), ConnectChecker, GimbalBle.Listener, Su
             val effect = android.os.VibrationEffect.createWaveform(longArrayOf(0, 250, 120, 250), -1)
             if (Build.VERSION.SDK_INT >= 33) {
                 v.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_COMMUNICATION_REQUEST))
-            } else if (Build.VERSION.SDK_INT >= 26) {
+            } else {
                 @Suppress("DEPRECATION")
                 v.vibrate(effect, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST).build())
-            } else @Suppress("DEPRECATION") v.vibrate(250)
+            }
         } catch (e: Exception) {
             android.util.Log.w("Chamelcon", "vibrate", e)
         }

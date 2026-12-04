@@ -90,7 +90,6 @@ interface FalconHost {
     /** Stream destination from Setup: URL, or null with [outputProblem] saying why. */
     fun outputTarget(): String?
     fun outputProblem(): String
-    fun outputSummary(): String
     fun saveSettings()
 }
 

@@ -115,10 +115,6 @@ object FalconStatus {
     data class MarkResult(val marked: Boolean, val count: Int)
     fun parseMark(b: ByteArray): MarkResult? = if (b.size < 3) null else MarkResult(b[0].toInt() == 0, u16(b, 1))
 
-    /** DFA (packed, 12 B): u16 result, i32 pan, u8 status, i32 tilt, u8 status; angles in hundredths of a degree. */
-    fun parseMotorAngles(b: ByteArray): Pair<Double, Double>? =
-        if (b.size < 11) null else Pair(s32(b, 2) / 100.0, s32(b, 7) / 100.0)
-    private fun s32(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
 
     /**
      * The record state after an AKA answer. The answer has no error code, so the reason why the

@@ -58,15 +58,6 @@ class FalconSendTo(private val host: FalconHost) {
         else -> picker.selected.label
     }
 
-    /** One line for the status: where the picture goes. */
-    fun summary(): String = if (toMatchday) {
-        val h = bcHost.text.toString().trim()
-        if (h.isEmpty()) "To the Control Center: enter its address under Live" else "To the Control Center $h as $slot"
-    } else {
-        if (picker.target() == null) "To ${picker.selected.label}: ${picker.problem()}"
-        else if (picker.target() == Destination.RECORD_ONLY) "Record only, nothing is sent live"
-        else "To ${picker.summary()}"
-    }
 
     fun outputProblem() = if (toMatchday) "Enter the Control Center address under Live → Send to"
         else picker.problem().ifEmpty { "Only rtmp(s):// or srt:// work for the Falcon" } + " (Live → Send to)"

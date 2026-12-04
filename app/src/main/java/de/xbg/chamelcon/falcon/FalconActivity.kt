@@ -68,7 +68,6 @@ class FalconActivity : AppCompatActivity(), FalconHost {
     override val falconId get() = setup.falconId
     override fun outputTarget() = live.sendTo.outputTarget()
     override fun outputProblem() = live.sendTo.outputProblem()
-    override fun outputSummary() = live.sendTo.summary()
     override fun saveSettings() { setup.save(); live.sendTo.save() }
     override fun cover(v: View?) = live.cover(v)
     override fun say(text: String) = live.setStatus(text)

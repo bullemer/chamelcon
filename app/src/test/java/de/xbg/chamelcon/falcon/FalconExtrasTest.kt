@@ -44,9 +44,7 @@ class FalconExtrasTest {
         assertEquals(FalconStatus.MarkResult(false, 0), FalconStatus.parseMark(hex("010000")))  // not recording
         assertEquals(FalconStatus.MarkResult(true, 2), FalconStatus.parseMark(hex("000002")))
         assertNull(FalconStatus.parseMark(hex("00")))
-        assertEquals(Pair(-21.52, 0.0), FalconStatus.parseMotorAngles(hex("0000fffff798000000000000")))
         // AKA with two marks at bytes 10-11
-        assertEquals(Pair(0.05, -0.41), FalconStatus.parseMotorAngles(hex("00000000000500ffffffd700")))
         // AKA while recording, two marks: state, u32 seconds, ai, boundary, origin, u16 countdown, u16 marks
         val aka = FalconStatus.parseRecordState(hex("00" + "0000000c" + "00" + "00" + "00" + "0000" + "0002"))!!
         assertEquals(12, aka.seconds); assertEquals(2, aka.marks)

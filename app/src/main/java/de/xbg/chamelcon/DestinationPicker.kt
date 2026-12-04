@@ -179,8 +179,5 @@ class DestinationPicker(
     fun target(): String? = Destination.url(platform, input)
     fun problem(): String = Destination.problem(platform, input) ?: ""
 
-    /** One line for summaries: "YouTube" or the URL without its key. */
-    fun summary(): String = target()?.let(Destination::display) ?: platform.label
-
     companion object { const val MATCHDAY_LABEL = "Matchday Control Center (SRT)" }
 }

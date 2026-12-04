@@ -84,7 +84,7 @@ class StreamService : Service() {
 
     private fun notification(text: String, falcon: Boolean): Notification {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
+        if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Streaming", NotificationManager.IMPORTANCE_LOW))
         }
         // Open the screen that is streaming, not always the camera screen.
