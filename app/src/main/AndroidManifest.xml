@@ -68,14 +68,14 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
-            android:windowSoftInputMode="adjustPan" />
+            android:windowSoftInputMode="stateHidden|adjustPan" />
         <activity
             android:name=".falcon.FalconActivity"
             android:label="Falcon"
             android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
             android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateHidden|adjustResize" />
         <activity
             android:name=".falcon.FalconPlayerActivity"
             android:exported="false"
@@ -88,7 +88,7 @@
             android:name=".cloud.CloudActivity"
             android:label="Cloud recording"
             android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateHidden|adjustResize" />
         <!-- Cloud uploads run as WorkManager jobs; long ones as a data-sync foreground job. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
