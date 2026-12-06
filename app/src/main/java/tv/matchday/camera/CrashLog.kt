@@ -18,7 +18,7 @@ object CrashLog {
     private const val FILE = "last-crash.txt"
     /** GitHub limits the length of a prefilled issue URL; the stack's top is what matters. */
     private const val MAX_REPORT = 6000
-    const val ISSUES = "https://github.com/bullemer/chamelcon/issues/new"
+    const val ISSUES = "https://github.com/bullemer/matchday-camera-android/issues/new"
 
     fun install(ctx: Context) {
         val file = File(ctx.filesDir, FILE)

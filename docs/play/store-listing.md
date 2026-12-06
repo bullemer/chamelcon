@@ -2,8 +2,8 @@
 
 Developer account: **Navisense GmbH**. App id `tv.matchday.camera` (permanent). Category: Video
 Players & Editors. Free, no ads, no in-app purchases. Contact e-mail: contact@navisense.de.
-Website: https://github.com/bullemer/chamelcon. Privacy policy:
-https://github.com/bullemer/chamelcon/blob/main/PRIVACY.md
+Website: https://github.com/bullemer/matchday-camera-android. Privacy policy:
+https://github.com/bullemer/matchday-camera-android/blob/main/PRIVACY.md
 
 Brand rule (decided 2026-12-06): XbotGo is named only as "works with …", always with the
 "not affiliated" line; no XbotGo logos or product photos in icon, graphics or screenshots.
@@ -44,7 +44,7 @@ SEND TO
 PRIVACY
 No account, no analytics, no ads. Stream keys and cloud keys are encrypted on your phone. Your video goes only where you send it.
 
-Open source (MIT): github.com/bullemer/chamelcon
+Open source (MIT): github.com/bullemer/matchday-camera-android
 
 Matchday Camera works with XbotGo Chameleon and XbotGo Falcon. It is not affiliated with, endorsed by or sponsored by XbotGo. XbotGo, Chameleon and Falcon are trademarks of their respective owners.
 ```
@@ -87,7 +87,7 @@ ZIELE
 DATENSCHUTZ
 Kein Konto, keine Analyse, keine Werbung. Stream- und Cloud-Schlüssel werden auf dem Handy verschlüsselt. Das Video geht nur dorthin, wohin du es schickst.
 
-Open Source (MIT): github.com/bullemer/chamelcon
+Open Source (MIT): github.com/bullemer/matchday-camera-android
 
 Matchday Camera funktioniert mit XbotGo Chameleon und XbotGo Falcon. Die App steht in keiner Verbindung zu XbotGo und wird von XbotGo weder unterstützt noch gesponsert. XbotGo, Chameleon und Falcon sind Marken ihrer jeweiligen Inhaber.
 ```

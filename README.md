@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/bullemer/chamelcon/releases/latest"><img src="https://img.shields.io/github/v/release/bullemer/chamelcon?label=download%20APK" alt="Latest release"></a>
+  <a href="https://github.com/bullemer/matchday-camera-android/releases/latest"><img src="https://img.shields.io/github/v/release/bullemer/matchday-camera-android?label=download%20APK" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
@@ -304,7 +304,7 @@ Not supported: the Falcon's AI boxes. Firmware 6.2.1 sends only video and audio 
 ## Install
 
 1. Download `matchday-camera-<version>.apk` from the
-   [latest release](https://github.com/bullemer/chamelcon/releases/latest).
+   [latest release](https://github.com/bullemer/matchday-camera-android/releases/latest).
 2. Open it on the phone and allow installs from that source.
 3. Grant camera, microphone, Bluetooth and notification permissions on first start.
 
@@ -370,8 +370,8 @@ receiver works without the dashboard.
 ## Build from source
 
 ```bash
-git clone https://github.com/bullemer/chamelcon.git
-cd chamelcon
+git clone https://github.com/bullemer/matchday-camera-android.git
+cd matchday-camera-android
 ./gradlew assembleRelease          # JDK 17, Android SDK path in local.properties
 adb install -r app/build/outputs/apk/release/app-release.apk
 ./gradlew testDebugUnitTest        # unit tests

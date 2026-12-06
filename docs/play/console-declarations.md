@@ -15,7 +15,7 @@ Answers for the "App content" section. Keep in step with PRIVACY.md and the mani
 
 ## Privacy policy
 
-https://github.com/bullemer/chamelcon/blob/main/PRIVACY.md (live once `play-ready` is merged
+https://github.com/bullemer/matchday-camera-android/blob/main/PRIVACY.md (live once `play-ready` is merged
 and pushed).
 
 ## App access

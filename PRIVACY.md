@@ -51,7 +51,7 @@ it except recordings you saved to the gallery.
 
 If the app closes unexpectedly, it keeps a short technical report (app and Android version,
 phone model, error message) on the phone. The start screen then offers to report it: "Report"
-opens a prefilled issue on GitHub (github.com/bullemer/chamelcon) in your browser, where you can
+opens a prefilled issue on GitHub (github.com/bullemer/matchday-camera-android) in your browser, where you can
 read and change the text before you decide to send it. Nothing is sent without that step.
 Sending an issue is subject to GitHub's privacy statement.
 
