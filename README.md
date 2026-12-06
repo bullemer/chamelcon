@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/icon.png" width="120" alt="Chamelcon icon">
+  <img src="docs/icon.png" width="120" alt="Matchday Camera icon">
 </p>
 
-<h1 align="center">Chamelcon</h1>
+<h1 align="center">Matchday Camera <sub>(formerly Chamelcon)</sub></h1>
 
 <p align="center">
   <b>Cham</b>eleon + Fal<b>con</b>: a small Android app for live streaming with XbotGo cameras:<br>
@@ -12,16 +12,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/bullemer/chamelcon/releases/latest"><img src="https://img.shields.io/github/v/release/bullemer/chamelcon?label=download%20APK" alt="Latest release"></a>
+  <a href="https://github.com/bullemer/matchday-camera-android/releases/latest"><img src="https://img.shields.io/github/v/release/bullemer/matchday-camera-android?label=download%20APK" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-> **Formerly "Chameleon Stream".** Renamed in 0.17.0 because the app now serves both the
-> XbotGo Chameleon and the XbotGo Falcon.
+> **Chamelcon is becoming Matchday Camera.** Version 1.0 comes out under the new name, as
+> part of Matchday (matchday.tv) next to the
+> [Matchday Control Center](https://github.com/bullemer/matchday-control-center). Until then
+> the current download (0.24.0) still installs and appears as **Chamelcon**, and this page
+> describes it under that name. (Before 0.17.0 the app was called "Chameleon Stream".)
 
-> **Unofficial.** Not affiliated with or endorsed by XbotGo. The protocols were worked out
-> from captures of the official app and the devices' own traffic. Use it at your own risk.
+> **Unofficial.** Works with XbotGo Chameleon and XbotGo Falcon, but is not affiliated with,
+> endorsed by or sponsored by XbotGo. XbotGo, Chameleon and Falcon are trademarks of their
+> respective owners. Use it at your own risk.
 
 <p align="center">
   <img src="docs/screenshots/falcon-self-stream.png" width="32%" alt="Falcon screen: Send to YouTube with the stream key, sent by the Falcon itself">
@@ -301,7 +305,7 @@ Not supported: the Falcon's AI boxes. Firmware 6.2.1 sends only video and audio 
 ## Install
 
 1. Download `chamelcon-<version>.apk` from the
-   [latest release](https://github.com/bullemer/chamelcon/releases/latest).
+   [latest release](https://github.com/bullemer/matchday-camera-android/releases/latest).
 2. Open it on the phone and allow installs from that source.
 3. Grant camera, microphone, Bluetooth and notification permissions on first start.
 
@@ -366,8 +370,8 @@ receiver works without the dashboard.
 ## Build from source
 
 ```bash
-git clone https://github.com/bullemer/chamelcon.git
-cd chamelcon
+git clone https://github.com/bullemer/matchday-camera-android.git
+cd matchday-camera-android
 ./gradlew assembleRelease          # JDK 17, Android SDK path in local.properties
 adb install -r app/build/outputs/apk/release/app-release.apk
 ./gradlew testDebugUnitTest        # unit tests
