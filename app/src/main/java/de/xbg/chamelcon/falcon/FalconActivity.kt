@@ -48,6 +48,10 @@ class FalconActivity : AppCompatActivity(), FalconHost {
     private lateinit var dot: View
     private lateinit var connLine: TextView
     private lateinit var infoLine: TextView
+    /** Red banner for the Falcon's heat / cold warnings; hidden while there are none. */
+    private lateinit var heatLine: TextView
+    /** Warnings already announced by notification (a new one pops up again). */
+    private var heatShown: Set<FalconStatus.Heat> = emptySet()
     private lateinit var connectBtn: Button
     private val tabButtons = LinkedHashMap<String, Button>()
     private val panels = LinkedHashMap<String, View>()
@@ -181,6 +185,12 @@ class FalconActivity : AppCompatActivity(), FalconHost {
             setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(4))
         }
         left.addView(infoLine)
+        heatLine = TextView(this).apply {
+            textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+            setBackgroundColor(Color.parseColor("#C62828")); setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4))
+            visibility = View.GONE
+        }
+        left.addView(heatLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(4) })
         left.addView(live.previewPane, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         left.addView(live.actionBar)
         root.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f).apply { marginEnd = ui.dp(12) })
@@ -269,9 +279,24 @@ class FalconActivity : AppCompatActivity(), FalconHost {
             if (s?.streaming == true && !live.pulling) "streaming to another app" else null,
         ).joinToString(" · ")
 
+        renderHeat(if (connected) s?.heat.orEmpty() else heatShown)
+
         tabs.values.forEach { it.render() }
         // Tabs opened before the connection was up show their data once it is.
         if (connected != wasConnected) { wasConnected = connected; if (connected) tabs[currentTab]?.onConnected() }
+    }
+
+    /**
+     * Shows the Falcon's heat / cold warnings. While the link is down the last ones stay up (a
+     * hot Falcon may just have dropped off); each change also updates the notification.
+     */
+    private fun renderHeat(heat: Set<FalconStatus.Heat>) {
+        heatLine.visibility = if (heat.isEmpty()) View.GONE else View.VISIBLE
+        heatLine.text = heat.sortedBy { it.ordinal }.joinToString("\n") { "⚠ " + it.text }
+        if (heat != heatShown) {
+            FalconHeatAlert.show(this, heat)
+            heatShown = heat
+        }
     }
 
     /**

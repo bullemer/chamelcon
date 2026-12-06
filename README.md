@@ -228,6 +228,11 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   used last time, the app asks which one. Only when no Falcon is on any shared network does the
   app ask for Bluetooth, to see whether one is nearby and offer to join its hotspot. Shows
   firmware, battery, sport mode, SD card and recording state.
+- **Heat warning**: the Falcon watches its own chip and battery temperature but never sends the
+  numbers, only warnings. The app shows them as a red banner on the Falcon screen and as a
+  notification: chip over 115 °C (the Falcon then stops its SD recording and its own stream until
+  it is switched off and on again), battery over 65 °C (same, until it has cooled down) and
+  battery below 0 °C.
 - **Falcon hotspot without the XbotGo app**: Setup shows the hotspot's name and password, and
   **Join Falcon hotspot** connects the app to it directly (Android 10+, Android asks once). Only
   Chamelcon uses that connection; mobile data stays available for sending to the internet.
@@ -404,6 +409,7 @@ Settings and recording, as used since 0.21:
 |---|---|
 | `ANR`→`ANA`, `AOR` | read and set the settings of the current sport mode in one binary block: time stamp, resolution of the SD recording, auto zoom, auto tracking, rotation range, anti-flicker. The app sends the Falcon's own block back with only the changed bytes replaced. Refused while recording. |
 | `ALR` → `AMR` | record command (start, pause, resume, stop) and its result with an error code. A start that asks for the pitch boundary is refused with 1070 when none is set; 1001 no card, 1002 card must be formatted, 1000 card full, 1010 battery, 1080/1081 heat, 1030 busy. |
+| `CGA` | heat warning, one signed byte, retained: -3 chip over 115 °C, -2 battery over 65 °C, -4 battery below 0 °C, 2 battery normal again. No temperature values are sent. |
 | `AKR`→`AKA` | record state and seconds recorded (no error code) |
 | `CSR`→`CSA` | SD card: usable or not, size and free space in tenths of a GB (little-endian, unlike the rest) |
 | `AGR`→`AGA` | format the SD card (exFAT); takes up to a minute and a half |

@@ -26,6 +26,8 @@ class FalconControl(
         val selfLive: FalconStatus.SelfLive? = null,
         /** The last own-stream start failed (kept until the next start). */
         val selfLiveFailed: Boolean = false,
+        /** Heat / cold warnings the Falcon has raised (CGA, retained; see [FalconStatus.Heat]). */
+        val heat: Set<FalconStatus.Heat> = emptySet(),
     ) {
         /** null until the Falcon has answered. */
         val sdPresent get() = sd?.present
@@ -86,6 +88,9 @@ class FalconControl(
 
     private fun connect(): FalconLink {
         val l = FalconLink(host, socketFactory)
+        // The retained CGA arrives right after subscribing: start from nothing on every link.
+        update { it.copy(heat = emptySet()) }
+        l.subscribe("CGA") { _, p -> update { it.copy(heat = FalconStatus.afterHeatWarning(it.heat, p)) } }
         l.subscribe("AJR") { _, p -> FalconStatus.parseBattery(p)?.let { b -> update { it.copy(battery = b) } } }
         l.subscribe("AKA") { _, p -> FalconStatus.parseRecordState(p)?.let { r -> update { it.copy(record = FalconStatus.afterStateAnswer(it.record, r)) } } }
         l.subscribe("AMR") { _, p -> FalconStatus.parseRecordEvent(p)?.let(::onRecordEvent) }
@@ -255,7 +260,8 @@ class FalconControl(
             }, "falcon-record-start").start()
             return
         }
-        update { it.copy(record = r) }
+        val hot = FalconStatus.heatFromRecordError(r.errorCode)
+        update { it.copy(record = r, heat = if (hot != null) it.heat + hot else it.heat) }
     }
 
     private companion object { const val BOUNDARY_ANSWER_MS = 5000L }

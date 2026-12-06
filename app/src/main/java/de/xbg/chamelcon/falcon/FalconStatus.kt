@@ -105,6 +105,41 @@ object FalconStatus {
         return u + ByteArray(512 - u.size) + byteArrayOf(q.code.toByte())
     }
 
+    // ---------------------------------------------------------------- heat warnings
+    /**
+     * The Falcon watches its own temperatures (firmware 6.2.1, misc_app) but never sends the
+     * values, only warnings on CGA: one signed byte, published RETAINED, so a new subscription
+     * gets the current one at once.
+     *   -3 chip (SoC, thermal_zone0, checked every 10 s) over 115 °C. The firmware then stops
+     *      watching, and nothing clears it until the Falcon is restarted.
+     *   -2 battery over 65 °C, -4 battery below 0 °C, +2 battery back to normal.
+     *   +3 would clear the chip warning (multi_media handles it, misc_app never sends it).
+     * On -2 / -3 the Falcon stops its SD recording (error 1080 / 1081) and its own live stream,
+     * and refuses to start them again while the warning is set.
+     */
+    enum class Heat(val code: Int, val text: String) {
+        CHIP_HOT(-3, "The Falcon is overheating (chip over 115 °C): it has stopped its SD recording and its own stream. Switch it off and let it cool down in the shade."),
+        BATTERY_HOT(-2, "The Falcon's battery is too hot (over 65 °C): SD recording and the Falcon's own stream are stopped. Shade it and unplug the charger."),
+        BATTERY_COLD(-4, "The Falcon's battery is too cold (below 0 °C): it may stop charging or switch off. Keep it warm."),
+    }
+
+    /** The warnings after one CGA byte; an unknown code changes nothing. */
+    fun afterHeatWarning(before: Set<Heat>, b: ByteArray): Set<Heat> = when (b.firstOrNull()?.toInt()) {
+        -3 -> before + Heat.CHIP_HOT
+        3 -> before - Heat.CHIP_HOT
+        -2 -> before - Heat.BATTERY_COLD + Heat.BATTERY_HOT
+        -4 -> before - Heat.BATTERY_HOT + Heat.BATTERY_COLD
+        2 -> before - Heat.BATTERY_HOT - Heat.BATTERY_COLD
+        else -> before
+    }
+
+    /** A refused or stopped recording tells the same (in case the CGA message was missed). */
+    fun heatFromRecordError(code: Int): Heat? = when (code) {
+        1080 -> Heat.BATTERY_HOT
+        1081 -> Heat.CHIP_HOT
+        else -> null
+    }
+
     // ---------------------------------------------------------------- aim, highlights, power off
     /** AYR: hold-to-move like the XbotGo joystick. Direction 0 up, 1 down, 2 left, 3 right. */
     enum class Aim(val code: Int) { UP(0), DOWN(1), LEFT(2), RIGHT(3) }

@@ -177,4 +177,27 @@ class FalconStatusTest {
         assertEquals("SD card must be formatted", unformatted.text())
         assertEquals(null, FalconStatus.parseSdCard(ByteArray(0)))
     }
+
+    @Test fun heatWarnings() {
+        val h = FalconStatus.Heat.values().toList()
+        var w = emptySet<FalconStatus.Heat>()
+        w = FalconStatus.afterHeatWarning(w, hex("fd"))            // -3 chip over 115 °C
+        assertEquals(setOf(FalconStatus.Heat.CHIP_HOT), w)
+        w = FalconStatus.afterHeatWarning(w, hex("fe"))            // -2 battery over 65 °C
+        assertEquals(setOf(FalconStatus.Heat.CHIP_HOT, FalconStatus.Heat.BATTERY_HOT), w)
+        w = FalconStatus.afterHeatWarning(w, hex("02"))            // battery normal again
+        assertEquals(setOf(FalconStatus.Heat.CHIP_HOT), w)
+        w = FalconStatus.afterHeatWarning(w, hex("fc"))            // -4 battery below 0 °C
+        assertTrue(FalconStatus.Heat.BATTERY_COLD in w)
+        w = FalconStatus.afterHeatWarning(w, hex("fe"))            // hot replaces cold
+        assertFalse(FalconStatus.Heat.BATTERY_COLD in w)
+        w = FalconStatus.afterHeatWarning(w, hex("03"))            // chip normal (firmware would allow it)
+        assertEquals(setOf(FalconStatus.Heat.BATTERY_HOT), w)
+        assertEquals(w, FalconStatus.afterHeatWarning(w, hex("07")))      // unknown code
+        assertEquals(w, FalconStatus.afterHeatWarning(w, ByteArray(0)))   // empty message
+        assertEquals(FalconStatus.Heat.BATTERY_HOT, FalconStatus.heatFromRecordError(1080))
+        assertEquals(FalconStatus.Heat.CHIP_HOT, FalconStatus.heatFromRecordError(1081))
+        assertEquals(null, FalconStatus.heatFromRecordError(1070))
+        assertEquals(3, h.size)
+    }
 }
