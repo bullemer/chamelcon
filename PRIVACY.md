@@ -1,8 +1,8 @@
-# Chamelcon – Privacy policy
+# Matchday Camera – Privacy policy
 
 *Last updated: 6 December 2026*
 
-Chamelcon is an Android app that streams and records sports video from the phone's camera, an
+Matchday Camera is an Android app that streams and records sports video from the phone's camera, an
 XbotGo Chameleon gimbal or an XbotGo Falcon camera. It is published by
 
 Navisense GmbH, Dorothea-Bernstein-Weg 28, 22081 Hamburg, Germany
@@ -10,7 +10,7 @@ E-mail: contact@navisense.de
 
 ## Short version
 
-**Chamelcon does not collect any personal data. Nothing you do in the app is sent to us.** The
+**Matchday Camera does not collect any personal data. Nothing you do in the app is sent to us.** The
 app has no account, no analytics, no advertising and no crash service. Everything the app stores
 stays on your phone, and video only goes where you send it.
 
@@ -21,7 +21,7 @@ stays on your phone, and video only goes where you send it.
 | Camera | Filming with the phone camera (Chameleon and phone camera screens) | Only as the stream or recording you start, to the destination you choose |
 | Microphone | Sound for the stream or recording, if you choose the phone's microphone | Same as above |
 | Bluetooth | Controlling the XbotGo Chameleon gimbal; finding a Falcon nearby when it is not on your network | No. Bluetooth talks only to the gimbal or camera |
-| Location (approximate and precise) | Android only shows an app the name of the Wi-Fi network (SSID) when it has location access. Chamelcon reads the network name to recognise the Falcon's own hotspot. On Android 8–11 Bluetooth scanning also needs it | **No.** The app never reads or stores your location |
+| Location (approximate and precise) | Android only shows an app the name of the Wi-Fi network (SSID) when it has location access. Matchday Camera reads the network name to recognise the Falcon's own hotspot. On Android 8–11 Bluetooth scanning also needs it | **No.** The app never reads or stores your location |
 | Wi-Fi and network state, change Wi-Fi | Finding the Falcon on your network and joining its hotspot | Only to the Falcon on your local network |
 | Notifications | Showing that a stream is running and warnings such as an overheating Falcon | No |
 | Run in the background (foreground service) | Keeping a stream, recording or upload running while the screen is off | No |
@@ -32,7 +32,7 @@ Only to the destinations you set up yourself:
 
 - a live platform you choose (YouTube, Facebook, Twitch) with your own stream key,
 - your own Matchday Control Center / broadcast-control laptop or another address you enter,
-- your phone's gallery (album "Chamelcon"),
+- your phone's gallery (album "Matchday"),
 - a cloud storage bucket you own (S3-compatible: AWS, Cloudflare R2, Google Cloud Storage, MinIO
   or similar), using access keys you enter,
 - the SD card in your Falcon.
@@ -70,5 +70,5 @@ Protection and Freedom of Information.
 
 If the app's handling of data changes, this page is updated before the new version is released.
 
-*Chamelcon works with XbotGo Chameleon and XbotGo Falcon. It is not affiliated with, endorsed by
+*Matchday Camera works with XbotGo Chameleon and XbotGo Falcon. It is not affiliated with, endorsed by
 or sponsored by XbotGo. XbotGo, Chameleon and Falcon are trademarks of their respective owners.*

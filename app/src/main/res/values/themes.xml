@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.Chamelcon" parent="Theme.AppCompat.NoActionBar">
+    <style name="Theme.MatchdayCamera" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowBackground">@android:color/black</item>
         <item name="colorAccent">#2E7D32</item>

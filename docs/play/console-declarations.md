@@ -1,4 +1,4 @@
-# Chamelcon – Play Console declarations
+# Matchday Camera – Play Console declarations
 
 Answers for the "App content" section. Keep in step with PRIVACY.md and the manifest.
 

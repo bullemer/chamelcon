@@ -37,12 +37,12 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
-        android:name=".ChamelconApp"
+        android:name=".MatchdayCameraApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
-        android:theme="@style/Theme.Chamelcon"
+        android:theme="@style/Theme.MatchdayCamera"
         android:usesCleartextTraffic="true">
         <!-- Android 16 ignores the landscape lock on tablets and foldables. Every screen is
              built for landscape (picture beside the controls, a landscape camera picture), so

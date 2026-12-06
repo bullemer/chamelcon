@@ -1,13 +1,14 @@
 <p align="center">
-  <img src="docs/icon.png" width="120" alt="Chamelcon icon">
+  <img src="docs/icon.png" width="120" alt="Matchday Camera icon">
 </p>
 
-<h1 align="center">Chamelcon</h1>
+<h1 align="center">Matchday Camera</h1>
 
 <p align="center">
-  <b>Cham</b>eleon + Fal<b>con</b>: a small Android app for live streaming with XbotGo cameras:<br>
-  the <b>Chameleon</b> gimbal tracks while your phone streams, or the <b>Falcon</b> films<br>
-  and your phone forwards its picture: to <b>YouTube, Facebook, Twitch</b> or your own server<br>
+  An Android app for streaming and recording amateur sports with the phone camera or XbotGo cameras:<br>
+  the <b>XbotGo Chameleon</b> gimbal tracks while your phone streams, or the <b>XbotGo Falcon</b> films<br>
+  and streams itself or through your phone: to <b>YouTube, Facebook, Twitch</b>, the
+  the Matchday Control Center or your own server<br>
   (SRT, RTMP, RTSP), with <b>recording to the phone</b> or to <b>your own cloud storage</b>.
 </p>
 
@@ -17,11 +18,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-> **Formerly "Chameleon Stream".** Renamed in 0.17.0 because the app now serves both the
-> XbotGo Chameleon and the XbotGo Falcon.
+> **Formerly "Chamelcon"** (and before that "Chameleon Stream"). Renamed to Matchday Camera
+> in 1.0 as part of Matchday (matchday.tv), next to the Matchday Control Center.
 
-> **Unofficial.** Not affiliated with or endorsed by XbotGo. The protocols were worked out
-> from captures of the official app and the devices' own traffic. Use it at your own risk.
+> **Unofficial.** Works with XbotGo Chameleon and XbotGo Falcon, but is not affiliated with,
+> endorsed by or sponsored by XbotGo. XbotGo, Chameleon and Falcon are trademarks of their
+> respective owners. Use it at your own risk; XbotGo support may not cover problems caused by
+> third-party apps.
 
 <p align="center">
   <img src="docs/screenshots/falcon-self-stream.png" width="32%" alt="Falcon screen: Send to YouTube with the stream key, sent by the Falcon itself">
@@ -93,11 +96,11 @@ is usable (✓ or ⚠), tells where to find the key and opens the platform's pag
 
 The Chameleon does its player tracking on the device itself. The phone only has to tell it to
 start and then point the camera. The official app records or streams to a fixed set of
-platforms. Chamelcon does one thing: **gimbal tracks, phone streams where you choose**:
+platforms. Matchday Camera does one thing: **gimbal tracks, phone streams where you choose**:
 YouTube, Facebook or Twitch with just a stream key, your own MediaMTX/OBS/vMix server, or a
 production switcher over SRT.
 
-The **Falcon** films on its own (two cameras, on-device tracking). Chamelcon connects to it
+The **Falcon** films on its own (two cameras, on-device tracking). Matchday Camera connects to it
 over Wi-Fi, takes its live picture and forwards it **unchanged** to your own server, YouTube,
 Facebook or Twitch, so the Falcon can be one camera in a multi-camera production or stream on
 its own. The Falcon's own settings, its SD-card recording and its Wi-Fi are handled in the
@@ -141,9 +144,9 @@ Signing in to a platform instead of pasting a key is planned, not built yet.
 Tick **Also record to the phone** on the streaming screen and what is sent is also saved on
 the phone, in the same quality and without a second encoder. No account and no setup.
 
-- **Where**: the phone's gallery, album **Chamelcon** (folder `Movies/Chamelcon`), named
-  `Chamelcon_<date>_<time>_<mode>.mp4`. On Android 9 and older the files are in the app's own
-  folder `Android/data/de.xbg.chamelcon/files/Movies/Recordings`.
+- **Where**: the phone's gallery, album **Matchday** (folder `Movies/Matchday`), named
+  `Matchday_<date>_<time>_<mode>.mp4`. On Android 9 and older the files are in the app's own
+  folder `Android/data/tv.matchday.camera/files/Movies/Recordings`.
 - **Without going live**: choose "Record only (no live stream)" as the destination. With
   nothing ticked it records to the phone.
 - **With a Falcon** the phone saves the Falcon's picture as it arrives. This is separate from
@@ -242,7 +245,7 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   battery below 0 °C.
 - **Falcon hotspot without the XbotGo app**: Setup shows the hotspot's name and password, and
   **Join Falcon hotspot** connects the app to it directly (Android 10+, Android asks once). Only
-  Chamelcon uses that connection; mobile data stays available for sending to the internet.
+  Matchday Camera uses that connection; mobile data stays available for sending to the internet.
   After leaving the hotspot the app looks for the Falcon on the phone's normal Wi-Fi by itself.
 - **Live preview** in the app, always on screen whichever tab is open, with a LIVE badge
   (and where it goes) and the SD recording time on it.
@@ -270,7 +273,7 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   any re-encoding on the phone. **+1** / **−** change a score at once.
 - **Highlights**: **★** under the picture marks the moment while the Falcon records on its card
   (the button counts them). The SD card tab shows the marks of each recording; "Save highlight
-  clips" copies 10 s before to 5 s after each mark into the phone's gallery (album Chamelcon),
+  clips" copies 10 s before to 5 s after each mark into the phone's gallery (album Matchday),
   straight from the card over Wi-Fi, without downloading the whole recording.
 - **Aim by hand** (Camera tab): ◀ ▲ ▼ ▶ turn the Falcon while held, like the XbotGo joystick.
 - **Switch off** (Setup): switches the Falcon off; a recording on the card is saved first.
@@ -300,13 +303,14 @@ Not supported: the Falcon's AI boxes. Firmware 6.2.1 sends only video and audio 
 
 ## Install
 
-1. Download `chamelcon-<version>.apk` from the
+1. Download `matchday-camera-<version>.apk` from the
    [latest release](https://github.com/bullemer/chamelcon/releases/latest).
 2. Open it on the phone and allow installs from that source.
 3. Grant camera, microphone, Bluetooth and notification permissions on first start.
 
-Coming from Chameleon Stream (0.16 or older)? Chamelcon installs as a separate app with a new
-app id. Enter your stream target again, then uninstall the old app.
+Coming from Chamelcon (0.24 or older)? Matchday Camera installs as a separate app with a new
+app id (`tv.matchday.camera`). Enter your settings and stream keys again, then uninstall
+Chamelcon.
 
 Requires Android 8.0 (API 26) or newer. Tested on a Pixel 8, a Xiaomi 14T and (Falcon) a
 Galaxy S25 Ultra with Android 16.
@@ -314,7 +318,7 @@ Galaxy S25 Ultra with Android 16.
 ## Quick start
 
 1. **Close the XbotGo app.** The gimbal accepts only one Bluetooth connection.
-2. Mount the phone, switch the Chameleon on, open Chamelcon.
+2. Mount the phone, switch the Chameleon on, open Matchday Camera.
 3. Tap **Connect gimbal**, choose the sport mode, then tap **Start tracking**.
 4. **Live → Send to**: choose where the picture goes:
    - **Matchday Control Center (SRT)**: server address and camera slot (`cam1` to `cam6`), or
@@ -332,7 +336,7 @@ quickly.
 ### Falcon
 
 1. Switch the Falcon on. Close the XbotGo app (the Falcon serves one controller at a time).
-2. First time: open Chamelcon, choose **XbotGo Falcon**, tap **Connect**. If the Falcon is not
+2. First time: open Matchday Camera, choose **XbotGo Falcon**, tap **Connect**. If the Falcon is not
    on a network the phone is on, the app offers to join the Falcon's hotspot (`Xbt-F-…`); the
    button is also under **Setup → Falcon hotspot**. On Android 8 or 9 join the hotspot in the
    Wi-Fi settings with the password shown there.
@@ -347,12 +351,12 @@ quickly.
 
 The control server is [Matchday Control Center](https://github.com/bullemer/matchday-control-center), a Linux dashboard for
 multi-camera matchday streaming: camera switching, scoreboard, replays, and streaming to
-YouTube and others. Chamelcon is its phone app for XbotGo cameras; it also works without it.
+YouTube and others. Matchday Camera is its phone app for XbotGo cameras; it also works without it.
 
 For the scoreboard there is [Score67](https://github.com/bullemer/score67-de)
 ([score67.de](https://score67.de)): a live scoreboard for football, basketball and tennis,
 controlled from a phone. Matchday Control Center can put its overlay on the video, and its
-OBS overlay link works in OBS Studio and other mixers too. Chamelcon itself only sends the camera picture.
+OBS overlay link works in OBS Studio and other mixers too. Matchday Camera itself only sends the camera picture.
 
 In SRT mode the app talks to a control server at `http://<server>:5000/api/camera-report/<cam>`.
 It reports battery, temperature and zoom, and gets back tally, zoom requests, actions (start or
@@ -393,8 +397,8 @@ AA 55 | len (u16 LE, payload+1) | cmd | payload | CRC-16/XMODEM (LE, over all by
 | `q` (rx) | zoom target, int32 LE ÷ 1000 |
 | `x` (rx) | debug text (includes current tilt) |
 
-Full details are in [`Protocol.kt`](app/src/main/java/de/xbg/chamelcon/Protocol.kt) and
-[`GimbalBle.kt`](app/src/main/java/de/xbg/chamelcon/GimbalBle.kt).
+Full details are in [`Protocol.kt`](app/src/main/java/tv/matchday/camera/Protocol.kt) and
+[`GimbalBle.kt`](app/src/main/java/tv/matchday/camera/GimbalBle.kt).
 
 ## Falcon protocol (short version)
 
@@ -444,8 +448,8 @@ the answer alone tells which Falcon it is. The Falcon also advertises over Bluet
 id as local name and in the manufacturer data; the app uses that only when no Falcon is on any
 network the phone is on, to offer joining the Falcon's hotspot.
 
-Details are in the [`falcon`](app/src/main/java/de/xbg/chamelcon/falcon) package, starting
-with [`FalconProtocol.kt`](app/src/main/java/de/xbg/chamelcon/falcon/FalconProtocol.kt).
+Details are in the [`falcon`](app/src/main/java/tv/matchday/camera/falcon) package, starting
+with [`FalconProtocol.kt`](app/src/main/java/tv/matchday/camera/falcon/FalconProtocol.kt).
 
 ## Status
 

@@ -13,11 +13,11 @@ val releaseKey = rootProject.file("keystore.properties").takeIf { it.exists() }?
 }
 
 android {
-    namespace = "de.xbg.chamelcon"
+    namespace = "tv.matchday.camera"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "de.xbg.chamelcon"
+        applicationId = "tv.matchday.camera"
         minSdk = 26
         targetSdk = 36
         versionCode = 41

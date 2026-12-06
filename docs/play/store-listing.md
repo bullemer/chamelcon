@@ -1,6 +1,6 @@
-# Chamelcon – Google Play listing
+# Matchday Camera – Google Play listing
 
-Developer account: **Navisense GmbH**. App id `de.xbg.chamelcon` (permanent). Category: Video
+Developer account: **Navisense GmbH**. App id `tv.matchday.camera` (permanent). Category: Video
 Players & Editors. Free, no ads, no in-app purchases. Contact e-mail: contact@navisense.de.
 Website: https://github.com/bullemer/chamelcon. Privacy policy:
 https://github.com/bullemer/chamelcon/blob/main/PRIVACY.md
@@ -12,7 +12,7 @@ Brand rule (decided 2026-12-06): XbotGo is named only as "works with …", alway
 
 ## English (en-US, default)
 
-**App name** (max 30): `Chamelcon – sports streaming`
+**App name** (max 30): `Matchday Camera – sports stream`
 
 **Short description** (max 80):
 `Stream and record sports with your phone, XbotGo Chameleon or XbotGo Falcon.`
@@ -20,7 +20,7 @@ Brand rule (decided 2026-12-06): XbotGo is named only as "works with …", alway
 **Full description** (max 4000):
 
 ```
-Chamelcon streams and records amateur sports – football, basketball, hockey and more – from three kinds of camera:
+Matchday Camera streams and records amateur sports – football, basketball, hockey and more – from three kinds of camera:
 
 • XBOTGO FALCON (tested with firmware 6.2.1)
 – The Falcon streams by itself to YouTube, Facebook, Twitch or any RTMP address; the phone can be closed while it runs.
@@ -46,7 +46,7 @@ No account, no analytics, no ads. Stream keys and cloud keys are encrypted on yo
 
 Open source (MIT): github.com/bullemer/chamelcon
 
-Chamelcon works with XbotGo Chameleon and XbotGo Falcon. It is not affiliated with, endorsed by or sponsored by XbotGo. XbotGo, Chameleon and Falcon are trademarks of their respective owners.
+Matchday Camera works with XbotGo Chameleon and XbotGo Falcon. It is not affiliated with, endorsed by or sponsored by XbotGo. XbotGo, Chameleon and Falcon are trademarks of their respective owners.
 ```
 
 **Release notes** template (max 500): `What's new: <one line per change>`
@@ -55,7 +55,7 @@ Chamelcon works with XbotGo Chameleon and XbotGo Falcon. It is not affiliated wi
 
 ## Deutsch (de-DE)
 
-**App-Name**: `Chamelcon – Sport-Streaming`
+**App-Name**: `Matchday Camera – Sport-Stream`
 
 **Kurzbeschreibung** (max 80):
 `Sport streamen und aufnehmen – mit Handy, XbotGo Chameleon oder XbotGo Falcon.`
@@ -63,7 +63,7 @@ Chamelcon works with XbotGo Chameleon and XbotGo Falcon. It is not affiliated wi
 **Vollständige Beschreibung**:
 
 ```
-Chamelcon streamt und nimmt Amateursport auf – Fußball, Basketball, Hockey und mehr – mit drei Arten von Kamera:
+Matchday Camera streamt und nimmt Amateursport auf – Fußball, Basketball, Hockey und mehr – mit drei Arten von Kamera:
 
 • XBOTGO FALCON (getestet mit Firmware 6.2.1)
 – Der Falcon streamt selbst zu YouTube, Facebook, Twitch oder jeder RTMP-Adresse; das Handy kann währenddessen geschlossen werden.
@@ -89,7 +89,7 @@ Kein Konto, keine Analyse, keine Werbung. Stream- und Cloud-Schlüssel werden au
 
 Open Source (MIT): github.com/bullemer/chamelcon
 
-Chamelcon funktioniert mit XbotGo Chameleon und XbotGo Falcon. Die App steht in keiner Verbindung zu XbotGo und wird von XbotGo weder unterstützt noch gesponsert. XbotGo, Chameleon und Falcon sind Marken ihrer jeweiligen Inhaber.
+Matchday Camera funktioniert mit XbotGo Chameleon und XbotGo Falcon. Die App steht in keiner Verbindung zu XbotGo und wird von XbotGo weder unterstützt noch gesponsert. XbotGo, Chameleon und Falcon sind Marken ihrer jeweiligen Inhaber.
 ```
 
 Note: the app itself is English only (decided 2026-12-06).
