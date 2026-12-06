@@ -36,6 +36,13 @@
 
 ---
 
+## New in 0.24
+
+- **Heat warning for the Falcon**: when the Falcon reports that its chip or battery is too hot
+  (or the battery too cold), the Falcon screen shows a red banner and the phone a notification;
+  both go away when the Falcon reports normal again. The Falcon sends warnings only, no
+  temperature values. See [Features (XbotGo Falcon)](#features-xbotgo-falcon).
+
 ## New in 0.23.1 (fixes)
 
 - The Falcon's SD card status no longer freezes after formatting the card.
