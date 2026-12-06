@@ -101,7 +101,7 @@ Note: the app itself is English only (decided 2026-12-06).
 | Asset | Size | Status |
 |---|---|---|
 | App icon | 512×512 PNG, 32-bit | `docs/icon.png` (512 px; the user's falcon-with-chameleon-tail artwork) – rights to be confirmed by the user |
-| Feature graphic | 1024×500 PNG/JPG | to make: app icon + "Stream your match" + phone/tablet frame, no XbotGo marks |
+| Feature graphic | 1024×500 PNG/JPG | `docs/play/feature-graphic.png` (no third-party names or marks) |
 | Phone screenshots | 2–8, 16:9 landscape | `docs/*.png` (Falcon live, score, aim/highlights, start, phone camera); SSID/id placeholders, picture blurred where needed |
 | 7"/10" tablet screenshots | optional | from the tablet emulator (landscape) |
 
