@@ -53,7 +53,7 @@ class HomeActivity : AppCompatActivity() {
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
         root.addView(TextView(this).apply {
-            text = "Chamelcon · for XbotGo Chameleon and Falcon"
+            text = "Chamelcon · works with XbotGo Chameleon and Falcon"
             textSize = 13f; setTextColor(Color.parseColor("#80CBC4")); setPadding(0, 0, 0, dp(2))
         })
         root.addView(TextView(this).apply {
@@ -64,10 +64,15 @@ class HomeActivity : AppCompatActivity() {
             text = "You can change this later from the top of each screen."
             textSize = 13f; setTextColor(Color.parseColor("#9E9E9E")); setPadding(0, dp(2), 0, dp(14))
         })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        CrashLog.last(this)?.let { root.addView(crashNotice(it)) }
+        // Side by side in landscape; stacked when the screen is upright (tablets on Android 16
+        // ignore the landscape lock).
+        val upright = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val row = LinearLayout(this).apply { orientation = if (upright) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
+        cardsUpright = upright
         row.addView(card("Chameleon gimbal", "This phone films on the XbotGo Chameleon, which follows the play.",
             CHOICE_GIMBAL == last) { open(CHOICE_GIMBAL) })
-        row.addView(card("XbotGo Falcon", "The Falcon films. This phone sends its picture to broadcast-control, YouTube, Facebook or Twitch.",
+        row.addView(card("XbotGo Falcon", "The Falcon films and streams by itself, or this phone sends its picture to broadcast-control, YouTube, Facebook or Twitch.",
             CHOICE_FALCON == last) { open(CHOICE_FALCON) })
         row.addView(card("Phone camera", "This phone films on its own: on a tripod (fixed) or handheld (reporter).",
             CHOICE_PHONE == last) { open(CHOICE_PHONE) })
@@ -82,6 +87,34 @@ class HomeActivity : AppCompatActivity() {
         })
         return root
     }
+
+    /** The app closed unexpectedly last time: offer to report it (the user sees the text first). */
+    private fun crashNotice(report: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(12), dp(6), dp(6), dp(6))
+        setBackgroundColor(Color.parseColor("#4E342E"))
+        addView(TextView(context).apply {
+            text = "Chamelcon closed unexpectedly last time. Reporting it helps fix it (you see the text before it is sent)."
+            textSize = 13f; setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(android.widget.Button(context).apply {
+            text = "Report"; isAllCaps = false
+            setOnClickListener {
+                runCatching { startActivity(CrashLog.reportIntent(report)) }
+                CrashLog.clear(this@HomeActivity); recreateView()
+            }
+        })
+        addView(android.widget.Button(context).apply {
+            text = "Dismiss"; isAllCaps = false
+            setOnClickListener { CrashLog.clear(this@HomeActivity); recreateView() }
+        })
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+    }
+
+    private fun recreateView() = setContentView(build().also(::padForSystemBars))
+
+    private var cardsUpright = false
 
     private fun card(title: String, text: String, highlighted: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -103,7 +136,9 @@ class HomeActivity : AppCompatActivity() {
         if (highlighted) addView(TextView(context).apply {
             this.text = "Last used"; textSize = 12f; setTextColor(Color.parseColor("#80CBC4")); setPadding(0, dp(10), 0, 0)
         })
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+        layoutParams = if (cardsUpright)
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(6); bottomMargin = dp(6) }
+        else LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
             marginStart = dp(6); marginEnd = dp(6)
         }
     }

@@ -65,7 +65,7 @@ class StreamService : Service() {
     private fun acquireLocks() {
         if (wake == null) {
             wake = (getSystemService(POWER_SERVICE) as PowerManager)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "chamelcon:stream").apply { acquire() }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "chamelcon:stream").apply { acquire(WAKE_MAX_MS) }
         }
         if (wifi == null) {
             val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
@@ -103,6 +103,8 @@ class StreamService : Service() {
 
     companion object {
         private const val ID = 1
+        /** Safety net only: the wake lock ends with the stream; no match day stream lasts 8 hours. */
+        private const val WAKE_MAX_MS = 8 * 60 * 60 * 1000L
         private const val CHANNEL = "stream"
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_FALCON = "falcon"

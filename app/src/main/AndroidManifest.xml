@@ -37,12 +37,20 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
+        android:name=".ChamelconApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:theme="@style/Theme.Chamelcon"
         android:usesCleartextTraffic="true">
+        <!-- Android 16 ignores the landscape lock on tablets and foldables. Every screen is
+             built for landscape (picture beside the controls, a landscape camera picture), so
+             keep the lock; allowed while the app targets API 36. The screens still work
+             upright (start screen stacks its cards) for when this opt-out goes away. -->
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+            android:value="true" />
         <activity
             android:name=".HomeActivity"
             android:label="@string/launcher_name"
