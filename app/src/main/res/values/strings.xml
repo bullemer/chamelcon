@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Matchday Camera</string>
     <string name="launcher_name">Matchday</string>
-    <string name="follow_dashboard">Follow dashboard settings and allow remote control in Gimbal mode</string>
+    <string name="follow_dashboard">Follow the Control Center (its slot settings, and remote control on the Chameleon screen)</string>
     <string name="save_srt">Save SRT settings</string>
 </resources>

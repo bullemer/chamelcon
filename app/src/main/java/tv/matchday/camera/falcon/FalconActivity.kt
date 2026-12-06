@@ -128,11 +128,12 @@ class FalconActivity : AppCompatActivity(), FalconHost {
         }
     }
 
-    override fun onStart() { super.onStart(); live.onScreenStarted(); restartControl() }
+    override fun onStart() { super.onStart(); live.onScreenStarted(); restartControl(); live.sendTo.search.start() }
     override fun onResume() { super.onResume(); render() }
 
     override fun onStop() {
         saveSettings()  // entries typed under Setup and Live must survive leaving the app
+        live.sendTo.search.stop()
         // An unfinished pitch setup would leave the Falcon in setup mode.
         if (pitch.editing) pitch.cancel()
         // Without live sending nothing needs to run in the background.

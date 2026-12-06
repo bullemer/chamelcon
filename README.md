@@ -358,11 +358,18 @@ For the scoreboard there is [Score67](https://github.com/bullemer/score67-de)
 controlled from a phone. Matchday Control Center can put its overlay on the video, and its
 OBS overlay link works in OBS Studio and other mixers too. Matchday Camera itself only sends the camera picture.
 
-In SRT mode the app talks to a control server at `http://<server>:5000/api/camera-report/<cam>`.
+The app finds a Matchday Control Center on the same network by itself (Bonjour,
+`_matchday._tcp`): an empty address field is filled, a typed address that answers gets a
+green tick, and a different one is offered with "tap to use". Typing the address or pasting
+the slot's link always works as well.
+
+When sending to the Control Center the app reports to `http://<server>:5000/api/camera-report/<cam>`.
 It reports battery, temperature and zoom, and gets back tally, zoom requests, actions (start or
 stop the stream, connect the gimbal, start tracking) and stream settings. Turn on
-**Follow dashboard settings** to let the server set mode, resolution, bitrate and latency.
-Changes that need a stream restart wait until the camera is no longer on air.
+**Follow the Control Center** to let it set mode, resolution, bitrate and latency.
+Changes that need a stream restart wait until the camera is no longer on air. The whole
+interface is described in the Control Center's
+[camera interface](https://github.com/bullemer/matchday-control-center/blob/main/docs/camera-interface.md).
 
 The SRT stream itself is plain MediaMTX style (`streamid=publish:camN`, port 8890), so any SRT
 receiver works without the dashboard.

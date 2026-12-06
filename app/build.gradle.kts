@@ -22,6 +22,7 @@ android {
         targetSdk = 36
         versionCode = 41
         versionName = "0.24.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -65,4 +66,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // the real org.json for unit tests (android.jar has only stubs)
     testImplementation("org.json:json:20240303")
+    // on a device or emulator: the network search for the Control Center (NsdManager)
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

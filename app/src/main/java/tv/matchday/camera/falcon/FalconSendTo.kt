@@ -17,15 +17,20 @@ class FalconSendTo(private val host: FalconHost) {
     private val bcHost: EditText = ui.edit("Laptop address, or paste the srt:// link", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
     private val camera: Spinner = ui.spinner(StreamTarget.cameras)
     private val bcPassword: EditText = ui.password("Camera password (only if set on the laptop)")
+    /** True while something is being sent: the address field is then not filled by itself. */
+    var busy: () -> Boolean = { false }
+    /** Finds the Control Center on the network while the screen is visible. */
+    val search: tv.matchday.camera.ControlCenterSearch = tv.matchday.camera.ControlCenterSearch(host.activity, bcHost) { toMatchday && !busy() }
     private val matchday = ui.column().apply {
         addView(ui.label("Matchday Control Center address", size = 13f))
         addView(bcHost)
+        addView(search.view)
         addView(ui.label("Camera slot in the Control Center", size = 13f))
         addView(camera)
         addView(bcPassword)
         addView(ui.note("Address and password are shared with the other camera screens."))
     }
-    private val picker = DestinationPicker(host.activity, prefs, "falcon", matchday, "falconOut")
+    private val picker: DestinationPicker = DestinationPicker(host.activity, prefs, "falcon", matchday, "falconOut")
     val view get() = picker.view
 
     /** Called when the destination changed (the Start button names it). */
@@ -39,7 +44,7 @@ class FalconSendTo(private val host: FalconHost) {
         bcPassword.setText(prefs.getString("srtPassword", ""))
     }
 
-    private val toMatchday get() = picker.isMatchday
+    private val toMatchday: Boolean get() = picker.isMatchday
     private val slot get() = StreamTarget.cameras[camera.selectedItemPosition.coerceAtLeast(0)]
 
     fun save() = picker.save().let { prefs.edit() }

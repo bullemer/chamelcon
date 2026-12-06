@@ -182,6 +182,7 @@ class FalconLiveTab(host: FalconHost) : FalconTab(host) {
         addView(ui.section("Send to", first = true))
         sendTo = FalconSendTo(host)
         sendTo.onChange = { host.render() }
+        sendTo.busy = { sending }
         addView(sendTo.view)
 
         // Who sends: this phone (it pulls the Falcon's picture and forwards it) or the Falcon itself.

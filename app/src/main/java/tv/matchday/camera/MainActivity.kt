@@ -392,6 +392,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
         recordings.pause()
         // a typed stream key and the choice Control Center/platform must survive leaving the screen
         if (sendTo.isInitialized) sendTo.destination.save()
+        sendTo.search.stop()
         wasStopped = true
     }
 
@@ -407,6 +408,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
         foreground = true
         dashboard.refreshLink()
         recordings.resume()
+        sendTo.search.start()
         if (wasStopped) {
             wasStopped = false
             if (cameraNeedsRecovery()) recoverCamera()

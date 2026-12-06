@@ -32,6 +32,9 @@ internal class SendToPanel(private val a: MainActivity) {
         private set
     private lateinit var srtPassphrase: EditText
     private lateinit var srtPassword: EditText
+    /** Finds the Control Center on the network; runs while the screen is visible. */
+    lateinit var search: ControlCenterSearch
+        private set
 
     val isInitialized get() = ::destination.isInitialized
 
@@ -42,6 +45,10 @@ internal class SendToPanel(private val a: MainActivity) {
         srtLatency = a.findViewById(R.id.srtLatency)
         srtPassphrase = a.findViewById(R.id.srtPassphrase)
         srtPassword = a.findViewById(R.id.srtPassword)
+        search = ControlCenterSearch(a, srtHost) {
+            useSrt && !a.streamer.wantStream && a.stream?.isStreaming != true && a.stream?.isRecording != true
+        }
+        srtBox.addView(search.view, srtBox.indexOfChild(srtHost) + 1)
     }
 
     /** YouTube / Facebook / Twitch / URL picker in place of the plain URL field. */
