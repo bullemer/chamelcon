@@ -8,7 +8,7 @@
   An Android app for streaming and recording amateur sports with the phone camera or XbotGo cameras:<br>
   the <b>XbotGo Chameleon</b> gimbal tracks while your phone streams, or the <b>XbotGo Falcon</b> films<br>
   and streams itself or through your phone: to <b>YouTube, Facebook, Twitch</b>, the
-  the Matchday Control Center or your own server<br>
+  Matchday Control Center or your own server<br>
   (SRT, RTMP, RTSP), with <b>recording to the phone</b> or to <b>your own cloud storage</b>.
 </p>
 
@@ -45,6 +45,15 @@
   (or the battery too cold), the Falcon screen shows a red banner and the phone a notification;
   both go away when the Falcon reports normal again. The Falcon sends warnings only, no
   temperature values. See [Features (XbotGo Falcon)](#features-xbotgo-falcon).
+
+## New in 1.0.0
+
+- **Finds the Matchday Control Center by itself**: on the Live tab the phone discovers a Control
+  Center on the same Wi-Fi (mDNS) and fills in its address; it tells you when one answers, and
+  when none is found. See [Features (Chameleon and phone camera)](#features-chameleon-and-phone-camera).
+- **Falcon calibration**: the setup tab shows the gimbal centring state and a button to re-centre
+  the camera, plus a lens/stitching card with the Falcon's identity. See
+  [Features (XbotGo Falcon)](#features-xbotgo-falcon).
 
 ## New in 0.23.1 (fixes)
 
