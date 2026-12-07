@@ -287,6 +287,46 @@ object FalconStatus {
     /** 0 is what the Falcon reports after power-on, before any mode was set. */
     fun modeLabel(id: Int): String = if (id == 0) "no sport mode" else Modes.all.firstOrNull { it.id == id }?.label ?: extraLabels[id] ?: "Mode $id"
 
+    // ---------------------------------------------------------------- gimbal (Hall) calibration
+    /**
+     * The Falcon's gimbal self-centering ("Hall calibration"): on the firmware it reads the ADS1110
+     * Hall sensor and runs a backlash sweep so the motors know their mechanical zero (firmware log:
+     * "get CUR topic! Querying hall calibration state"). It is only the motors' centre — NOT the two
+     * fisheye lenses' optical calibration, which is factory data in the device_data partition and is
+     * not sent over this link.
+     *
+     * The query is CUR, a (re)calibration request is CVR, and the state is reported on CWR (and the
+     * answer to CUR). The exact state byte is not documented by XbotGo; [parseCalibration] keeps the
+     * raw bytes so the mapping can be confirmed against a real Falcon.
+     */
+    enum class Calib(val label: String, val colour: String) {
+        OK("Centred", "#A5D6A7"),
+        NEEDS("Needs centring", "#FFB74D"),
+        BUSY("Centring…", "#80DEEA"),
+        UNKNOWN("Reported", "#BDBDBD"),
+    }
+
+    data class Calibration(val state: Calib, val raw: String) {
+        fun text() = if (state == Calib.UNKNOWN) "Reported state: $raw" else "${state.label}  ·  $raw"
+    }
+
+    /**
+     * Reading of a CUR/CWR calibration-state payload. The first byte is the state code; the mapping
+     * below was observed on a real Falcon 6.2.1 (12-07): a fresh link in mode 0 reports 0x00, a
+     * re-centre (CVR) goes 0x00 -> 0x01 briefly -> 0x02, and 0x02 stays. The raw byte is kept in
+     * [Calibration.raw] so an unexpected value is still legible.
+     */
+    fun parseCalibration(b: ByteArray): Calibration {
+        val raw = "0x" + b.joinToString("") { "%02x".format(it) }.ifEmpty { "—" }
+        val state = when (b.firstOrNull()?.toInt()?.and(0xFF)) {
+            0 -> Calib.NEEDS   // not centred this session (motors parked until a sport mode is set)
+            1 -> Calib.BUSY    // centring now (brief)
+            2 -> Calib.OK      // centred
+            else -> Calib.UNKNOWN
+        }
+        return Calibration(state, raw)
+    }
+
     private fun u16(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF)
     private fun u32(b: ByteArray, o: Int) = (u16(b, o) shl 16) or u16(b, o + 2)
     private fun u32le(b: ByteArray, o: Int) = (0..3).fold(0) { v, i -> v or ((b[o + i].toInt() and 0xFF) shl (8 * i)) }

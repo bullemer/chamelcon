@@ -14,6 +14,10 @@ class FalconControl(
     data class State(
         val connected: Boolean = false,
         val firmware: String? = null,
+        /** What the Falcon says about itself (firmware, hardware revision, serials); null until it has. */
+        val device: FalconProtocol.Version? = null,
+        /** Gimbal self-centring state (CUR/CWR); null until the Falcon reports it. */
+        val calibration: FalconStatus.Calibration? = null,
         val battery: FalconStatus.Battery? = null,
         val modes: FalconStatus.ModeList? = null,
         val record: FalconStatus.Record? = null,
@@ -102,13 +106,17 @@ class FalconControl(
             }
         }
         l.subscribe("SrtStreamStatus") { _, p -> update { it.copy(streaming = String(p).contains(":1")) } }
+        // Gimbal (Hall) calibration state: pushed on CWR, and answered on CUA after a CUR query.
+        for (t in listOf("CWR", "CUA")) l.subscribe(t) { _, p -> update { it.copy(calibration = FalconStatus.parseCalibration(p)) } }
         link = l
-        val fw = l.firmwareVersion()
+        val device = l.versionInfo()
+        val fw = device?.firmware ?: l.firmwareVersion()
+        l.publish("CUR", byteArrayOf(1))   // ask for the current calibration state (arrives on CUA/CWR)
         // No _connect probe here: the Falcon serves one controller at a time and ignores it while
         // busy (pitch setup, a session that has not timed out yet), which looked like a wrong id.
         // Wrong ids are caught when searching and when the stream starts.
         // The record state is asked again: what was shown before the link dropped may be over.
-        update { it.copy(connected = true, firmware = fw, error = null, record = null) }
+        update { it.copy(connected = true, firmware = fw, device = device, error = null, record = null) }
         return l
     }
 
@@ -217,6 +225,20 @@ class FalconControl(
         val l = link ?: throw IllegalStateException("not connected to the Falcon")
         l.publish("IBKR", byteArrayOf(1))
         l.publish("IBJR", byteArrayOf(1))
+    }
+
+    /** Asks the Falcon for its gimbal calibration state again (answer arrives on CUA/CWR). */
+    fun askCalibration() { link?.publish("CUR", byteArrayOf(1)) }
+
+    /**
+     * Asks the Falcon to re-centre its gimbal (Hall calibration, CVR): the motors sweep to find
+     * their mechanical zero, so the camera must be free to move. Not the lens optics. The new
+     * state arrives on CUA/CWR.
+     */
+    fun recenter() {
+        val l = link ?: throw IllegalStateException("not connected to the Falcon")
+        l.publish("CVR", byteArrayOf(1))
+        l.publish("CUR", byteArrayOf(1))
     }
 
     /** Switches the Falcon off (it stops a recording first). True when it confirmed. Blocking. */

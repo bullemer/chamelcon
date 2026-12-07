@@ -83,7 +83,7 @@ Status and the main buttons sit right next to it; the settings are grouped in ta
 
 | Screen | Next to the picture | Tabs |
 |---|---|---|
-| **Falcon** | one status line (connection, battery, sport mode, SD card), **Go live**, **● SD** (record on the card), **★** (mark a highlight), **Mute**, preview on/off | **Live**: send to, stream quality, sound, record to phone/cloud · **Camera**: sport mode, following, aim, zoom, rotation range, picture · **Score**: scoreboard in the picture · **SD card**: recording, quality, format, files, highlight clips · **Pitch** · **Setup**: Falcon address, hotspot, Wi-Fi, switch off, cloud bucket |
+| **Falcon** | one status line (connection, battery, sport mode, SD card), **Go live**, **● SD** (record on the card), **★** (mark a highlight), **Mute**, preview on/off | **Live**: send to, stream quality, sound, record to phone/cloud · **Camera**: sport mode, following, aim, zoom, rotation range, picture · **Score**: scoreboard in the picture · **SD card**: recording, quality, format, files, highlight clips · **Pitch** · **Setup**: Falcon address, hotspot, Wi-Fi, calibration, switch off, cloud bucket |
 | **Chameleon / phone camera** | zoom buttons on the picture; at the bottom of the panel **Go live**, **Mute**, and (Chameleon) **Connect gimbal**, **Start tracking** | **Live**: send to, stream quality, sound, record · **Camera**: tripod/handheld, picture · **Gimbal** (Chameleon only): sport mode, auto zoom, range, speed, aim |
 
 **Send to** is one list: Matchday Control Center (SRT), YouTube, Facebook, Twitch, another
@@ -277,6 +277,11 @@ Tested with Falcon firmware **6.2.1**. No XbotGo app or account needed.
   straight from the card over Wi-Fi, without downloading the whole recording.
 - **Aim by hand** (Camera tab): ◀ ▲ ▼ ▶ turn the Falcon while held, like the XbotGo joystick.
 - **Switch off** (Setup): switches the Falcon off; a recording on the card is saved first.
+- **Calibration** (Setup): shows the gimbal's self-centring state and a **Re-centre the camera**
+  button (the Falcon sweeps its motors to find their mechanical zero — give it room to move).
+  The two fisheye lenses' own calibration (how they are stitched into one picture) is set once at
+  the factory, is unique to each Falcon and is not sent over this connection, so it is shown for
+  information only and cannot be changed from the app.
 - **The Falcon streams by itself** (Live → Sent by → "The Falcon itself"): the Falcon sends
   RTMP/RTMPS straight to YouTube, Facebook, Twitch, Matchday Control Center (RTMP on port 1935)
   or any rtmp(s):// address, at 1080p (about 3 Mbit/s) or 720p (about 1.6 Mbit/s). The phone

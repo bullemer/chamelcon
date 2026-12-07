@@ -200,4 +200,16 @@ class FalconStatusTest {
         assertEquals(null, FalconStatus.heatFromRecordError(1070))
         assertEquals(3, h.size)
     }
+
+    @Test fun calibration() {
+        // Mapping observed on a real Falcon 6.2.1 (12-07): 0x00 not centred, 0x01 centring, 0x02 centred.
+        assertEquals(FalconStatus.Calib.NEEDS, FalconStatus.parseCalibration(hex("00")).state)
+        assertEquals(FalconStatus.Calib.BUSY, FalconStatus.parseCalibration(hex("01")).state)
+        assertEquals(FalconStatus.Calib.OK, FalconStatus.parseCalibration(hex("02")).state)
+        assertEquals(FalconStatus.Calib.UNKNOWN, FalconStatus.parseCalibration(hex("7f")).state)
+        assertEquals(FalconStatus.Calib.UNKNOWN, FalconStatus.parseCalibration(ByteArray(0)).state)
+        assertEquals("0x02", FalconStatus.parseCalibration(hex("02")).raw)
+        assertEquals("Centred  ·  0x02", FalconStatus.parseCalibration(hex("02")).text())
+        assertEquals("Reported state: 0x7f09", FalconStatus.parseCalibration(hex("7f09")).text())
+    }
 }

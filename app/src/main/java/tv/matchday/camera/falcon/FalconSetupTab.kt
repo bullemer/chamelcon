@@ -27,6 +27,9 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
     private lateinit var showPassBtn: android.widget.Button
     private lateinit var joinBtn: android.widget.Button
     private lateinit var hotspotResult: TextView
+    private lateinit var calibStatus: TextView
+    private lateinit var recenterBtn: android.widget.Button
+    private lateinit var lensInfo: TextView
     private var passVisible = false
     override val view: View
 
@@ -78,6 +81,21 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
         wifiResult = ui.note("")
         addView(wifiResult)
 
+        addView(ui.section("Calibration"))
+        calibStatus = ui.label("")
+        addView(calibStatus)
+        recenterBtn = ui.button("Re-centre the camera …") { recenter() }
+            .apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+        addView(recenterBtn)
+        addView(ui.note("Gimbal centring (the \"Hall\" calibration): the Falcon sweeps its motors to find their " +
+            "mechanical zero. Give it room to move and keep it still. This is only where the camera points — not the lenses."))
+        addView(ui.label("Lens / stitching", bold = true))
+        lensInfo = ui.note("")
+        addView(lensInfo)
+        addView(ui.note("The Falcon's two fisheye lenses are stitched into one picture using per-lens calibration " +
+            "(distortion and relative pose) measured once at the factory and stored on the Falcon itself. It is unique to " +
+            "this body and is not sent over this connection, so it cannot be shown or redone from the app."))
+
         addView(ui.section("Switch off"))
         addView(ui.button("Switch the Falcon off …") { powerOff() }
             .apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT) })
@@ -103,6 +121,44 @@ class FalconSetupTab(host: FalconHost) : FalconTab(host) {
                 host.bg({ wifiResult.text = "Not switched off: $it" }) {
                     val ok = c.powerOff()
                     host.post { wifiResult.text = if (ok) "The Falcon is switching off." else "The Falcon did not confirm; it may still be switching off." }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    // ---------------------------------------------------------------- calibration
+    override fun render() {
+        if (!::calibStatus.isInitialized) return
+        val s = host.control?.state
+        // Mode 0 = no sport mode: the Falcon parks its motors, so a re-centre does not move it.
+        val noMode = s?.connected == true && (s.modes?.current ?: 0) == 0
+        calibStatus.text = "Gimbal centring: " + when {
+            s?.connected != true -> "connect to the Falcon to see it"
+            s.calibration == null -> "waiting for the Falcon…"
+            else -> s.calibration!!.text()
+        } + if (noMode) "\nSet a sport mode first (Camera tab) so a re-centre can move the gimbal." else ""
+        calibStatus.setTextColor(Color.parseColor(
+            if (s?.connected == true) s.calibration?.state?.colour ?: "#9E9E9E" else "#9E9E9E"))
+        recenterBtn.isEnabled = s?.connected == true
+        lensInfo.text = s?.device?.let { d ->
+            listOfNotNull(
+                "Firmware ${d.firmware}",
+                "hardware rev ${d.hardware}",
+                d.id?.let { "id $it" },
+                d.cpuSerial.ifEmpty { null }?.let { "CPU $it" },
+                d.deviceSerial.ifEmpty { null }?.let { "serial $it" },
+            ).joinToString(" · ")
+        } ?: if (s?.connected == true) "Reading the Falcon…" else "Connect to the Falcon to read its details."
+    }
+
+    private fun recenter() {
+        val c = host.control?.takeIf { host.connected } ?: run { hotspotResult.text = "Connect to the Falcon first."; return }
+        AlertDialog.Builder(host.activity).setTitle("Re-centre the camera?")
+            .setMessage("The Falcon will sweep its motors to find their centre. Make sure it can move freely and is not recording. " +
+                "This does not change the lenses.")
+            .setPositiveButton("Re-centre") { _, _ ->
+                host.bg({ host.post { calibStatus.text = "Gimbal centring: could not start ($it)" } }) {
+                    c.recenter()
+                    host.post { calibStatus.text = "Gimbal centring: asked the Falcon to re-centre…" }
                 }
             }.setNegativeButton("Cancel", null).show()
     }
